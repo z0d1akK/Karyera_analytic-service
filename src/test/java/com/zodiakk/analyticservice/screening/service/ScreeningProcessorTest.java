@@ -6,7 +6,7 @@ import com.zodiakk.analyticservice.common.enums.ScreeningStatus;
 import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
 import com.zodiakk.analyticservice.integration.client.CareerClient;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
-import com.zodiakk.analyticservice.integration.client.IntelligenceClient;
+import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerProfileDto;
 import com.zodiakk.analyticservice.integration.dto.CareerProfileLookupDto;
 import com.zodiakk.analyticservice.integration.dto.ReferenceLookupDto;
@@ -34,7 +34,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -56,7 +55,7 @@ class ScreeningProcessorTest {
     @Mock
     private OutboxEventService outboxEventService;
     @Mock
-    private IntelligenceClient intelligenceClient;
+    private RateLimitedIntelligence intelligenceClient;
     @Mock
     private EmployeeClient employeeClient;
     @Mock
@@ -91,7 +90,7 @@ class ScreeningProcessorTest {
 
         when(jobService.read(any(), eq(ScreeningJobParameters.class))).thenReturn(parameters);
         when(careerClient.reserveContext(reserveId)).thenReturn(new ReserveContextDto(
-                reserveId, "R", "OPEN", positionId, gradeId, null, null
+                reserveId, "R", "ACTIVE", positionId, gradeId, null, null
         ));
         when(assessmentEngine.loadRequirement(positionId, gradeId, requirementId)).thenReturn(requirement);
         when(self.ensureScreening(job, parameters, requirement)).thenReturn(screening);
@@ -135,6 +134,7 @@ class ScreeningProcessorTest {
                 .employeeId(UUID.randomUUID())
                 .score(new BigDecimal("0.400000"))
                 .eligibilityStatus(ScreeningEligibilityStatus.GAPS_PRESENT)
+                .mandatoryRequirementsMet(false)
                 .build();
         ScreeningResult failedResult = ScreeningResult.builder()
                 .screeningId(screening.getId())
@@ -160,9 +160,10 @@ class ScreeningProcessorTest {
         processor.finish(job, screening);
 
         assertEquals(1, scored.getRank());
-        assertEquals(2, gap.getRank());
+        assertEquals(null, gap.getRank());
         assertEquals(ScreeningStatus.COMPLETED, screening.getStatus());
         assertEquals("Рейтинг готов", screening.getExplanationText());
+        when(resultRepository.countByScreeningId(screening.getId())).thenReturn(3L);
         processor.tickProgress(screening.getId(), 3);
         assertEquals(3, screening.getEvaluatedCount());
     }
@@ -176,7 +177,7 @@ class ScreeningProcessorTest {
                 UUID.randomUUID(), "HR", "ALL"
         ));
         when(careerClient.reserveContext(any())).thenReturn(new ReserveContextDto(
-                UUID.randomUUID(), "R", "OPEN", UUID.randomUUID(), UUID.randomUUID(), null, null
+                UUID.randomUUID(), "R", "ACTIVE", UUID.randomUUID(), UUID.randomUUID(), null, null
         ));
 
         ScreeningProcessor processor = new ScreeningProcessor(

@@ -8,7 +8,7 @@ import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
 import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import com.zodiakk.analyticservice.integration.client.CareerClient;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
-import com.zodiakk.analyticservice.integration.client.IntelligenceClient;
+import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerProfileDto;
 import com.zodiakk.analyticservice.integration.dto.IdListDto;
 import com.zodiakk.analyticservice.integration.dto.IdsDto;
@@ -46,7 +46,7 @@ public class ScreeningProcessor {
     private final ScreeningResultRepository resultRepository;
     private final AnalyticsJobService jobService;
     private final OutboxEventService outboxEventService;
-    private final IntelligenceClient intelligenceClient;
+    private final RateLimitedIntelligence intelligenceClient;
     private final EmployeeClient employeeClient;
     private final ScreeningProcessor self;
 
@@ -57,7 +57,7 @@ public class ScreeningProcessor {
             ScreeningResultRepository resultRepository,
             AnalyticsJobService jobService,
             OutboxEventService outboxEventService,
-            IntelligenceClient intelligenceClient,
+            RateLimitedIntelligence intelligenceClient,
             EmployeeClient employeeClient,
             @Lazy ScreeningProcessor self
     ) {
@@ -78,6 +78,13 @@ public class ScreeningProcessor {
                 () -> careerClient.reserveContext(parameters.reserveId()),
                 "Кадровый резерв не найден"
         );
+
+        if (!"ACTIVE".equalsIgnoreCase(reserve.status())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Кадровый резерв должен быть в состоянии ACTIVE"
+            );
+        }
 
         if (!parameters.targetPositionId().equals(reserve.targetPositionId())
                 || !parameters.targetGradeId().equals(reserve.targetGradeId())) {
@@ -167,10 +174,15 @@ public class ScreeningProcessor {
         List<ScreeningResult> ranked = results.stream()
                 .filter(result -> result.getScore() != null)
                 .filter(result -> result.getEligibilityStatus() == ScreeningEligibilityStatus.ELIGIBLE
-                        || result.getEligibilityStatus() == ScreeningEligibilityStatus.GAPS_PRESENT)
+                        || (result.getEligibilityStatus() == ScreeningEligibilityStatus.GAPS_PRESENT
+                        && !Boolean.FALSE.equals(result.getMandatoryRequirementsMet())))
                 .sorted(Comparator.comparing(ScreeningResult::getScore).reversed()
                         .thenComparing(ScreeningResult::getEmployeeId))
                 .toList();
+
+        for (ScreeningResult result : results) {
+            result.setRank(null);
+        }
 
         int rank = 1;
 
@@ -208,7 +220,7 @@ public class ScreeningProcessor {
     @Transactional
     public void tickProgress(UUID screeningId, int total) {
         TalentScreening current = screeningRepository.findById(screeningId).orElseThrow();
-        int done = (int) resultRepository.findAllByScreeningIdOrderByRankAsc(screeningId).size();
+        int done = (int) resultRepository.countByScreeningId(screeningId);
         current.setEvaluatedCount(Math.min(done, total));
     }
 

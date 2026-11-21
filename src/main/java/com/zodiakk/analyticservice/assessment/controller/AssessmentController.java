@@ -5,9 +5,7 @@ import com.zodiakk.analyticservice.assessment.dto.request.action.CareerOptionsSt
 import com.zodiakk.analyticservice.assessment.dto.response.AssessmentSkillGapResponseDto;
 import com.zodiakk.analyticservice.assessment.dto.response.CareerAssessmentResponseDto;
 import com.zodiakk.analyticservice.assessment.service.AssessmentQueryService;
-import com.zodiakk.analyticservice.assessment.service.AssessmentReadinessService;
 import com.zodiakk.analyticservice.common.enums.AnalyticsJobType;
-import com.zodiakk.analyticservice.common.enums.AssessmentMode;
 import com.zodiakk.analyticservice.job.dto.AssessmentJobParameters;
 import com.zodiakk.analyticservice.job.dto.CareerOptionsJobParameters;
 import com.zodiakk.analyticservice.job.dto.response.JobAcceptedResponseDto;
@@ -42,8 +40,6 @@ public class AssessmentController {
 
     private final AnalyticsAccessService accessService;
 
-    private final AssessmentReadinessService readinessService;
-
     @PostMapping("/assessments")
     public ResponseEntity<JobAcceptedResponseDto> start(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -54,15 +50,6 @@ public class AssessmentController {
         if (request.getRequirementId() != null && !accessService.isHr()) {
             throw new AccessDeniedException("Явную версию требований может выбрать только HR");
         }
-
-        AssessmentMode mode = AssessmentMode.from(request.getMode());
-        readinessService.require(
-                mode,
-                request.getEmployeeId(),
-                request.getTargetPositionId(),
-                request.getTargetGradeId(),
-                request.getRequirementId()
-        );
 
         AnalyticsJob job = jobService.create(
                 AnalyticsJobType.CAREER_ASSESSMENT,

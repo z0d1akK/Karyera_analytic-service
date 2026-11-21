@@ -37,14 +37,16 @@ public class AnalyticsAccessService {
         return SecurityUtils.hasRole(SecurityConstants.MANAGER_AUTHORITY);
     }
 
-    public void requireHrOnly() {
-        if (!isHr()) {
+    public void requireHrOrAdmin() {
+        if (!isHrOrAdmin()) {
             throw new AccessDeniedException("Недостаточно прав");
         }
     }
 
-    public void requireHrOrAdmin() {
-        requireHrOnly();
+    public void requireManagerOrHr() {
+        if (!isManager() && !isHrOrAdmin()) {
+            throw new AccessDeniedException("Недостаточно прав для правки рекомендаций");
+        }
     }
 
     public void requireDashboardAccess() {
@@ -62,7 +64,7 @@ public class AnalyticsAccessService {
     }
 
     public void requireSelfOrManager(UUID employeeId) {
-        if (isHr()) {
+        if (isHrOrAdmin()) {
             return;
         }
 
@@ -90,7 +92,7 @@ public class AnalyticsAccessService {
     }
 
     public boolean canAccessEmployee(UUID employeeId) {
-        if (isHr()) {
+        if (isHrOrAdmin()) {
             return true;
         }
 

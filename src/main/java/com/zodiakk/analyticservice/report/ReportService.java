@@ -5,6 +5,7 @@ import com.zodiakk.analyticservice.assessment.dto.response.CareerAssessmentRespo
 import com.zodiakk.analyticservice.assessment.service.AssessmentQueryService;
 import com.zodiakk.analyticservice.common.exception.ReportUnavailableException;
 import com.zodiakk.analyticservice.dashboard.dto.CareerReadinessDashboardDto;
+import com.zodiakk.analyticservice.dashboard.dto.DashboardGrain;
 import com.zodiakk.analyticservice.dashboard.dto.DashboardOverviewDto;
 import com.zodiakk.analyticservice.dashboard.dto.DevelopmentDashboardDto;
 import com.zodiakk.analyticservice.dashboard.dto.DevelopmentDynamicsDto;
@@ -223,7 +224,7 @@ public class ReportService {
     private ReportDocument developmentPlan(UUID employeeId) {
         UUID id = resolveEmployee(employeeId);
         accessService.requireSelfOrManager(id);
-        List<List<String>> rows = List.of();
+        List<List<String>> rows;
         try {
             rows = planRows(careerClient.developmentPlans(id));
         } catch (RuntimeException ex) {
@@ -317,9 +318,8 @@ public class ReportService {
             )));
         }
         if (accessService.isAdmin() && employeeId == null) {
-            DevelopmentDashboardDto development = dashboardService.development();
+            DevelopmentDashboardDto development = dashboardService.development(DashboardGrain.MONTH, periodFrom, periodTo);
             List<List<String>> rows = development.points() == null ? List.of() : development.points().stream()
-                    .filter(point -> inPeriod(point.period(), periodFrom, periodTo))
                     .map(point -> List.of(date(point.period()), String.valueOf(point.assessments()), text(point.averageScore())))
                     .toList();
             sections.add(new ReportDocument.Section("Динамика", new ReportDocument.Table(List.of("Период", "Оценок", "Средний балл"), rows)));
@@ -329,9 +329,8 @@ public class ReportService {
         if (!accessService.isHr()) {
             accessService.requireSelfOrManager(id);
         }
-        DevelopmentDynamicsDto dynamics = dashboardService.dynamics(id);
+        DevelopmentDynamicsDto dynamics = dashboardService.dynamics(id, periodFrom, periodTo);
         List<List<String>> rows = dynamics.points() == null ? List.of() : dynamics.points().stream()
-                .filter(point -> inPeriod(point.calculatedAt() == null ? null : point.calculatedAt().toLocalDate(), periodFrom, periodTo))
                 .map(point -> List.of(
                         dateTime(point.calculatedAt()),
                         text(point.totalScore()),
@@ -500,16 +499,6 @@ public class ReportService {
         };
     }
 
-    private boolean inPeriod(LocalDate value, LocalDate from, LocalDate to) {
-        if (value == null) {
-            return true;
-        }
-        if (from != null && value.isBefore(from)) {
-            return false;
-        }
-        return to == null || !value.isAfter(to);
-    }
-
     private UUID resolveEmployee(UUID employeeId) {
         return employeeId == null ? accessService.currentEmployeeId() : employeeId;
     }
@@ -536,11 +525,11 @@ public class ReportService {
 
     private ZoneOffset zone() {
         ZoneOffset offset = reportZone.get();
-        return offset == null ? ZoneOffset.ofHours(3) : offset;
+        return offset == null ? ZoneOffset.UTC : offset;
     }
 
     private ZoneOffset resolveOffset(Integer minutes) {
-        int value = minutes == null ? 180 : minutes;
+        int value = minutes == null ? 0 : minutes;
         value = Math.max(-12 * 60, Math.min(14 * 60, value));
         return ZoneOffset.ofTotalSeconds(value * 60);
     }
@@ -551,6 +540,9 @@ public class ReportService {
         int abs = Math.abs(total);
         int hours = abs / 60;
         int mins = abs % 60;
+        if (total == 0) {
+            return "UTC";
+        }
         return mins == 0 ? "UTC" + sign + hours : "UTC" + sign + hours + ":" + String.format("%02d", mins);
     }
 

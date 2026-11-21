@@ -48,7 +48,7 @@ class ActivityAggregateServiceTest {
                 List.of(new ApprovedSummaryDto.ProjectMinutes(kept, 100))
         ));
         when(projectClient.taskStatistics(any(), any(), any())).thenReturn(new TaskStatisticsDto(
-                employeeId, start, start.withDayOfMonth(31), 3, Map.of(), Map.of("LOW", 3L), 1
+                employeeId, start, start.withDayOfMonth(31), 3, Map.of(), Map.of("LOW", 3L), 1, Map.of(kept, 3L)
         ));
         when(aggregateRepository.findByEmployeeIdAndProjectIdAndPeriodStart(any(), any(), any())).thenReturn(Optional.empty());
         EmployeeActivityAggregate stale = EmployeeActivityAggregate.builder()

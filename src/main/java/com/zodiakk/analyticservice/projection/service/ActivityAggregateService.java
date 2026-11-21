@@ -14,9 +14,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -61,13 +61,9 @@ public class ActivityAggregateService {
             employees.add(employeeId);
         }
         if (employees.isEmpty()) {
-            try {
-                var members = projectClient.memberIds(projectId);
-                if (members != null && members.employeeIds() != null) {
-                    employees.addAll(members.employeeIds());
-                }
-            } catch (RuntimeException ex) {
-                // keep empty and skip
+            var members = projectClient.memberIds(projectId);
+            if (members != null && members.employeeIds() != null) {
+                employees.addAll(members.employeeIds());
             }
         }
 
@@ -82,25 +78,29 @@ public class ActivityAggregateService {
         ApprovedSummaryDto summary = timeClient.approvedSummary(employeeId, periodStart, periodEnd);
         TaskStatisticsDto statistics = projectClient.taskStatistics(employeeId, periodStart, periodEnd);
         List<ApprovedSummaryDto.ProjectMinutes> projects = summary.projects() == null ? List.of() : summary.projects();
-        UUID taskOwner = taskOwner(projects);
+        Map<UUID, Long> completedByProject = statistics.completedByProject() == null
+                ? Map.of()
+                : statistics.completedByProject();
         Set<UUID> seen = new HashSet<>();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
         for (ApprovedSummaryDto.ProjectMinutes project : projects) {
             seen.add(project.projectId());
-            EmployeeActivityAggregate aggregate = aggregateRepository
-                    .findByEmployeeIdAndProjectIdAndPeriodStart(employeeId, project.projectId(), periodStart)
-                    .orElseGet(() -> EmployeeActivityAggregate.builder()
-                            .employeeId(employeeId)
-                            .projectId(project.projectId())
-                            .periodStart(periodStart)
-                            .build());
-            aggregate.setPeriodEnd(periodEnd);
-            aggregate.setApprovedMinutes(project.approvedMinutes());
-            aggregate.setCompletedTasks(project.projectId().equals(taskOwner) ? (int) statistics.completedTasks() : 0);
-            aggregate.setLastCalculatedAt(now);
-            aggregate.setSourceUpdatedAt(now);
-            aggregateRepository.save(aggregate);
+            saveAggregate(
+                    employeeId,
+                    project.projectId(),
+                    periodStart,
+                    periodEnd,
+                    project.approvedMinutes(),
+                    completedByProject.getOrDefault(project.projectId(), 0L),
+                    now
+            );
+        }
+
+        for (Map.Entry<UUID, Long> completed : completedByProject.entrySet()) {
+            if (seen.add(completed.getKey())) {
+                saveAggregate(employeeId, completed.getKey(), periodStart, periodEnd, 0L, completed.getValue(), now);
+            }
         }
 
         for (EmployeeActivityAggregate existing : aggregateRepository.findAllByEmployeeIdAndPeriodStart(employeeId, periodStart)) {
@@ -113,11 +113,27 @@ public class ActivityAggregateService {
         }
     }
 
-    private UUID taskOwner(List<ApprovedSummaryDto.ProjectMinutes> projects) {
-        return projects.stream()
-                .max(Comparator.comparingLong(ApprovedSummaryDto.ProjectMinutes::approvedMinutes)
-                        .thenComparing(ApprovedSummaryDto.ProjectMinutes::projectId))
-                .map(ApprovedSummaryDto.ProjectMinutes::projectId)
-                .orElse(null);
+    private void saveAggregate(
+            UUID employeeId,
+            UUID projectId,
+            LocalDate periodStart,
+            LocalDate periodEnd,
+            long approvedMinutes,
+            long completedTasks,
+            OffsetDateTime now
+    ) {
+        EmployeeActivityAggregate aggregate = aggregateRepository
+                .findByEmployeeIdAndProjectIdAndPeriodStart(employeeId, projectId, periodStart)
+                .orElseGet(() -> EmployeeActivityAggregate.builder()
+                        .employeeId(employeeId)
+                        .projectId(projectId)
+                        .periodStart(periodStart)
+                        .build());
+        aggregate.setPeriodEnd(periodEnd);
+        aggregate.setApprovedMinutes(approvedMinutes);
+        aggregate.setCompletedTasks((int) completedTasks);
+        aggregate.setLastCalculatedAt(now);
+        aggregate.setSourceUpdatedAt(now);
+        aggregateRepository.save(aggregate);
     }
 }

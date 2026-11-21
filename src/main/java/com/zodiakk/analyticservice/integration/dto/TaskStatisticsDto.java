@@ -11,6 +11,7 @@ public record TaskStatisticsDto(
         long completedTasks,
         Map<String, Long> completedByType,
         Map<String, Long> completedByComplexity,
-        long projectsParticipated
+        long projectsParticipated,
+        Map<UUID, Long> completedByProject
 ) {
 }

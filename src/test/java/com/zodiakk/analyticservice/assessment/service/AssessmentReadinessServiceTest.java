@@ -160,7 +160,8 @@ class AssessmentReadinessServiceTest {
                 present ? 2 : 0,
                 Map.of(),
                 present ? Map.of("HIGH", 2L) : Map.of(),
-                present ? 1 : 0
+                present ? 1 : 0,
+                Map.of()
         );
     }
 

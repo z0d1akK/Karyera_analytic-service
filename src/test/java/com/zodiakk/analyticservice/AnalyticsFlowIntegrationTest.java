@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -174,12 +175,15 @@ class AnalyticsFlowIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(asUser(post("/api/v1/analytics/assessments/{id}/recommendations", assessmentId), userId, "EMPLOYEE"))
                 .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("FALLBACK"))
-                .andExpect(jsonPath("$.content").isNotEmpty());
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        worker.poll();
+        mockMvc.perform(asUser(get("/api/v1/analytics/assessments/{id}/recommendations", assessmentId), userId, "EMPLOYEE"))
+                .andExpect(jsonPath("$[0].status").value("FALLBACK"))
+                .andExpect(jsonPath("$[0].content").isNotEmpty());
     }
 
     @Test
-    @DisplayName("screens the active staff and ranks only scored employees")
+    @DisplayName("screens the active staff and leaves a mandatory skill gap unranked")
     void shouldScreenReserve() throws Exception {
         UUID hrUser = UUID.randomUUID();
         registerEmployee(hrUser);
@@ -202,7 +206,7 @@ class AnalyticsFlowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.candidateCount").value(3))
-                .andExpect(jsonPath("$.results[0].rank").value(1));
+                .andExpect(jsonPath("$.results[0].rank").value(nullValue()));
 
         mockMvc.perform(asUser(post("/api/v1/analytics/talent-screenings")
                         .contentType(MediaType.APPLICATION_JSON), hrUser, "HR")
@@ -230,7 +234,7 @@ class AnalyticsFlowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
         mockMvc.perform(asUser(get("/api/v1/analytics/talent-screenings/{id}/results", screeningId), hrUser, "HR"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].rank").value(1));
+                .andExpect(jsonPath("$.content[0].rank").value(nullValue()));
     }
 
     @Test
@@ -338,19 +342,21 @@ class AnalyticsFlowIntegrationTest extends AbstractIntegrationTest {
         EmployeeLookupItemDto employee = registerEmployee(userId);
         org.mockito.Mockito.when(projectClient.taskStatistics(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new com.zodiakk.analyticservice.integration.dto.TaskStatisticsDto(
-                        employee.id(), java.time.LocalDate.now().minusYears(1), java.time.LocalDate.now(), 0, java.util.Map.of(), java.util.Map.of(), 0
+                        employee.id(), java.time.LocalDate.now().minusYears(1), java.time.LocalDate.now(), 0, java.util.Map.of(), java.util.Map.of(), 0, java.util.Map.of()
                 ));
 
-        mockMvc.perform(asUser(post("/api/v1/analytics/assessments")
+        MvcResult accepted = mockMvc.perform(asUser(post("/api/v1/analytics/assessments")
                         .contentType(MediaType.APPLICATION_JSON), userId, "EMPLOYEE")
                         .content(assessmentBody(employee.id(), false)))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("INSUFFICIENT_DATA"))
-                .andExpect(jsonPath("$.missing[0]").value("PROJECTS"))
-                .andExpect(jsonPath("$.suggestedModes[0]").value("SKILLS"));
+                .andExpect(status().isAccepted())
+                .andReturn();
+        worker.poll();
+        mockMvc.perform(asUser(get("/api/v1/analytics/jobs/{id}", json(accepted, "jobId")), userId, "EMPLOYEE"))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.errorCode").value("INSUFFICIENT_DATA"));
 
         Integer jobs = jdbcTemplate.queryForObject("select count(*) from analytics_jobs", Integer.class);
-        org.assertj.core.api.Assertions.assertThat(jobs).isZero();
+        org.assertj.core.api.Assertions.assertThat(jobs).isEqualTo(1);
     }
 
     @Test

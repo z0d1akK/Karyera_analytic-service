@@ -11,6 +11,7 @@ public record JobStatusResponseDto(
         UUID resultId,
         OffsetDateTime createdAt,
         OffsetDateTime completedAt,
-        String errorCode
+        String errorCode,
+        String errorMessage
 ) {
 }

@@ -26,6 +26,8 @@ public final class KafkaEventConstants {
 
     public static final String EMPLOYEE_POSITION_CHANGED = "EmployeePositionChanged";
 
+    public static final String EMPLOYEE_PROFILE_UPDATED = "EmployeeProfileUpdated";
+
     public static final String POSITION_REQUIREMENT_PUBLISHED = "PositionRequirementPublished";
 
     public static final String PROJECT_TASK_COMPLETED = "ProjectTaskCompleted";
@@ -37,8 +39,6 @@ public final class KafkaEventConstants {
     public static final String TIMESHEET_APPROVED = "TimesheetApproved";
 
     public static final String ERROR_INSUFFICIENT_DATA = "INSUFFICIENT_DATA";
-
-    public static final String ERROR_INTELLIGENCE_UNAVAILABLE = "INTELLIGENCE_UNAVAILABLE";
 
     public static final String ERROR_INVALID_EXPLANATION = "INVALID_EXPLANATION";
 }

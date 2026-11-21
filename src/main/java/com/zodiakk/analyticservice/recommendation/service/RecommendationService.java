@@ -8,7 +8,7 @@ import com.zodiakk.analyticservice.common.constants.KafkaEventConstants;
 import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.exception.AssessmentNotFoundException;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
-import com.zodiakk.analyticservice.integration.client.IntelligenceClient;
+import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerExplanationRequest;
 import com.zodiakk.analyticservice.integration.dto.CareerExplanationResponse;
 import com.zodiakk.analyticservice.integration.dto.DevelopmentRecommendationRequest;
@@ -46,7 +46,7 @@ public class RecommendationService {
 
     private final AiRecommendationRepository recommendationRepository;
 
-    private final IntelligenceClient intelligenceClient;
+    private final RateLimitedIntelligence intelligenceClient;
 
     private final EmployeeClient employeeClient;
 
@@ -56,12 +56,33 @@ public class RecommendationService {
 
     private final ObjectMapper objectMapper;
 
+    public void assertCanGenerate(UUID assessmentId) {
+        CareerAssessment assessment = assessmentRepository.findById(assessmentId)
+                .orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
+        accessService.requireSelfOrManager(assessment.getEmployeeId());
+    }
+
     @Transactional
     public AiRecommendation generate(UUID assessmentId) {
         CareerAssessment assessment = assessmentRepository.findById(assessmentId)
                 .orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
         accessService.requireSelfOrManager(assessment.getEmployeeId());
         return generateUnchecked(assessment);
+    }
+
+    @Transactional
+    public AiRecommendation updateContent(UUID assessmentId, UUID recommendationId, String content) {
+        CareerAssessment assessment = assessmentRepository.findById(assessmentId)
+                .orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
+        accessService.requireManagerOrHr();
+        accessService.requireSelfOrManager(assessment.getEmployeeId());
+        AiRecommendation recommendation = recommendationRepository.findById(recommendationId)
+                .orElseThrow(() -> new AssessmentNotFoundException(recommendationId));
+        if (!assessmentId.equals(recommendation.getAssessmentId())) {
+            throw new AssessmentNotFoundException(recommendationId);
+        }
+        recommendation.setContent(content);
+        return recommendation;
     }
 
     @Transactional

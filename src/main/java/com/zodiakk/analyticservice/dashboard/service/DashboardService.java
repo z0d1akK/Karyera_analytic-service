@@ -136,14 +136,18 @@ public class DashboardService {
     }
 
     public DevelopmentDashboardDto development() {
-        return development(DashboardGrain.MONTH);
+        return development(DashboardGrain.MONTH, null, null);
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'development:' + #grain + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
     public DevelopmentDashboardDto development(DashboardGrain grain) {
+        return development(grain, null, null);
+    }
+
+    @Cacheable(cacheNames = "dashboards", key = "'development:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    public DevelopmentDashboardDto development(DashboardGrain grain, LocalDate periodFrom, LocalDate periodTo) {
         DashboardGrain resolved = grain == null ? DashboardGrain.MONTH : grain;
         Map<LocalDate, List<CareerAssessment>> byPeriod = new LinkedHashMap<>();
-        for (CareerAssessment assessment : visibleHistory()) {
+        for (CareerAssessment assessment : visibleHistory(periodFrom, periodTo)) {
             if (assessment.getCalculatedAt() == null) {
                 continue;
             }
@@ -162,15 +166,20 @@ public class DashboardService {
     }
 
     public ProjectActivityDashboardDto projectActivity() {
-        return projectActivity(DashboardGrain.MONTH);
+        return projectActivity(DashboardGrain.MONTH, null, null);
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'activity:' + #grain + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
     public ProjectActivityDashboardDto projectActivity(DashboardGrain grain) {
+        return projectActivity(grain, null, null);
+    }
+
+    @Cacheable(cacheNames = "dashboards", key = "'activity:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    public ProjectActivityDashboardDto projectActivity(DashboardGrain grain, LocalDate periodFrom, LocalDate periodTo) {
         DashboardGrain resolved = grain == DashboardGrain.YEAR ? DashboardGrain.YEAR : DashboardGrain.MONTH;
         List<UUID> visible = accessService.visibleEmployeeIds();
-        LocalDate from = LocalDate.now(ZoneOffset.UTC).minusYears(5).withDayOfMonth(1);
-        LocalDate to = LocalDate.now(ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate from = periodFrom == null ? today.minusYears(5).withDayOfMonth(1) : periodFrom.withDayOfMonth(1);
+        LocalDate to = periodTo == null ? today : periodTo;
         Map<LocalDate, long[]> totals = new LinkedHashMap<>();
 
         for (EmployeeActivityAggregate aggregate : aggregateRepository
@@ -192,9 +201,17 @@ public class DashboardService {
     }
 
     public DevelopmentDynamicsDto dynamics(UUID employeeId) {
+        return dynamics(employeeId, null, null);
+    }
+
+    public DevelopmentDynamicsDto dynamics(UUID employeeId, LocalDate periodFrom, LocalDate periodTo) {
         accessService.requireSelfOrManager(employeeId);
-        OffsetDateTime from = OffsetDateTime.now(ZoneOffset.UTC).minusYears(5);
-        OffsetDateTime to = OffsetDateTime.now(ZoneOffset.UTC).plusDays(1);
+        OffsetDateTime from = periodFrom == null
+                ? OffsetDateTime.now(ZoneOffset.UTC).minusYears(5)
+                : periodFrom.atStartOfDay().atOffset(ZoneOffset.UTC);
+        OffsetDateTime to = periodTo == null
+                ? OffsetDateTime.now(ZoneOffset.UTC).plusDays(1)
+                : periodTo.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC);
         List<DevelopmentDynamicsDto.Point> points = assessmentRepository.findHistory(employeeId, from, to).stream()
                 .sorted(Comparator.comparing(CareerAssessment::getCalculatedAt))
                 .map(assessment -> new DevelopmentDynamicsDto.Point(
@@ -215,9 +232,13 @@ public class DashboardService {
         return visible == null ? "all" : visible.stream().sorted().map(UUID::toString).reduce("", (left, right) -> left + right);
     }
 
-    private List<CareerAssessment> visibleHistory() {
-        OffsetDateTime from = OffsetDateTime.now(ZoneOffset.UTC).minusYears(5);
-        OffsetDateTime to = OffsetDateTime.now(ZoneOffset.UTC).plusDays(1);
+    private List<CareerAssessment> visibleHistory(LocalDate periodFrom, LocalDate periodTo) {
+        OffsetDateTime from = periodFrom == null
+                ? OffsetDateTime.now(ZoneOffset.UTC).minusYears(5)
+                : periodFrom.atStartOfDay().atOffset(ZoneOffset.UTC);
+        OffsetDateTime to = periodTo == null
+                ? OffsetDateTime.now(ZoneOffset.UTC).plusDays(1)
+                : periodTo.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC);
         List<UUID> visible = accessService.visibleEmployeeIds();
         List<CareerAssessment> history = new ArrayList<>();
         for (CareerAssessment assessment : assessmentRepository.findFreshInRange(from, to)) {

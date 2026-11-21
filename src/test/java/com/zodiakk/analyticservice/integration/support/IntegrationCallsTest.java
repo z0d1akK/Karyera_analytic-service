@@ -23,7 +23,20 @@ class IntegrationCallsTest {
     @Test
     void missingValueAndNotFoundBecomeInsufficientData() {
         assertThrows(InsufficientDataException.class, () -> IntegrationCalls.required(() -> null, "missing"));
-        assertThrows(InsufficientDataException.class, () -> IntegrationCalls.required(this::notFound, "missing"));
+        InsufficientDataException direct = assertThrows(
+                InsufficientDataException.class,
+                () -> IntegrationCalls.required(() -> {
+                    throw notFound();
+                }, "missing")
+        );
+        assertEquals("Опубликованные требования не найдены", direct.getMessage());
+        InsufficientDataException wrapped = assertThrows(
+                InsufficientDataException.class,
+                () -> IntegrationCalls.required(() -> {
+                    throw new IllegalStateException("No fallback available.", notFound());
+                }, "missing")
+        );
+        assertEquals("Опубликованные требования не найдены", wrapped.getMessage());
     }
 
     @Test
@@ -33,11 +46,11 @@ class IntegrationCallsTest {
         assertNull(IntegrationCalls.optional(() -> { throw new IllegalStateException("down"); }));
     }
 
-    private String notFound() {
-        throw new FeignException.NotFound(
+    private FeignException.NotFound notFound() {
+        return new FeignException.NotFound(
                 "missing",
                 Request.create(Request.HttpMethod.GET, "/missing", Map.of(), null, StandardCharsets.UTF_8, null),
-                null,
+                "{\"message\":\"Опубликованные требования не найдены\"}".getBytes(StandardCharsets.UTF_8),
                 Map.of()
         );
     }

@@ -15,6 +15,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -61,11 +63,19 @@ public class InboundEventConsumer {
             return;
         }
 
-        JsonNode payload = envelope.payload();
-
         try {
-            switch (envelope.eventType()) {
-                case KafkaEventConstants.EMPLOYEE_SKILL_UPDATED -> profileProjectionService.markEmployeeStale(
+            apply(envelope);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to apply inbound event {}: {}", envelope.eventType(), ex.getMessage());
+            throw ex;
+        }
+    }
+
+    private void apply(Envelope envelope) {
+        JsonNode payload = envelope.payload();
+        switch (envelope.eventType()) {
+                case KafkaEventConstants.EMPLOYEE_SKILL_UPDATED, KafkaEventConstants.EMPLOYEE_PROFILE_UPDATED ->
+                        profileProjectionService.markEmployeeStale(
                         UUID.fromString(payload.path("employeeId").asString())
                 );
                 case KafkaEventConstants.EMPLOYEE_POSITION_CHANGED -> profileProjectionService.applyPositionChange(
@@ -77,11 +87,7 @@ public class InboundEventConsumer {
                         UUID.fromString(payload.path("gradeId").asString())
                 );
                 case KafkaEventConstants.PROJECT_TASK_COMPLETED, KafkaEventConstants.PROJECT_TASK_REOPENED ->
-                        activityAggregateService.rebuildProject(
-                                UUID.fromString(payload.path("projectId").asString()),
-                                date(payload.path("completedAt").asString(null)),
-                                uuid(payload, "employeeId")
-                        );
+                        rebuildTaskActivity(payload);
                 case KafkaEventConstants.PROJECT_TASK_COMPLEXITY_CHANGED -> activityAggregateService.rebuildProject(
                         UUID.fromString(payload.path("projectId").asString()),
                         null,
@@ -94,9 +100,37 @@ public class InboundEventConsumer {
                 );
                 default -> log.debug("Ignored event type {}", envelope.eventType());
             }
-        } catch (RuntimeException ex) {
-            log.warn("Failed to apply inbound event {}: {}", envelope.eventType(), ex.getMessage());
+    }
+
+    private void rebuildTaskActivity(JsonNode payload) {
+        UUID projectId = UUID.fromString(payload.path("projectId").asString());
+        LocalDate completedAt = date(payload.path("completedAt").asString(null));
+        List<UUID> employees = employeeIds(payload);
+        if (employees.isEmpty()) {
+            activityAggregateService.rebuildProject(projectId, completedAt, null);
+            return;
         }
+        for (UUID employeeId : employees) {
+            activityAggregateService.rebuildProject(projectId, completedAt, employeeId);
+        }
+    }
+
+    private List<UUID> employeeIds(JsonNode payload) {
+        JsonNode node = payload.path("employeeIds");
+        List<UUID> ids = new ArrayList<>();
+        if (node.isArray()) {
+            node.forEach(item -> {
+                String value = item.asString(null);
+                if (value != null && !value.isBlank()) {
+                    ids.add(UUID.fromString(value));
+                }
+            });
+        }
+        if (!ids.isEmpty()) {
+            return ids;
+        }
+        UUID single = uuid(payload, "employeeId");
+        return single == null ? List.of() : List.of(single);
     }
 
     private UUID uuid(JsonNode payload, String field) {

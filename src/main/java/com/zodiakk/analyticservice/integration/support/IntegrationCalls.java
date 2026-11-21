@@ -4,9 +4,14 @@ import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
 import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import feign.FeignException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class IntegrationCalls {
+
+    private static final Pattern REMOTE_MESSAGE = Pattern.compile("\"message\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
 
     private IntegrationCalls() {
     }
@@ -22,11 +27,36 @@ public final class IntegrationCalls {
             return value;
         } catch (InsufficientDataException ex) {
             throw ex;
-        } catch (FeignException.NotFound ex) {
-            throw new InsufficientDataException(missingMessage);
         } catch (RuntimeException ex) {
+            FeignException missing = notFound(ex);
+            if (missing != null) {
+                throw new InsufficientDataException(remoteMessage(missing, missingMessage));
+            }
             throw new TransientIntegrationException("Временная ошибка интеграции", ex);
         }
+    }
+
+    private static FeignException notFound(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof FeignException feign && feign.status() == 404) {
+                return feign;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    private static String remoteMessage(FeignException error, String fallback) {
+        byte[] content = error.content();
+        if (content == null || content.length == 0) {
+            return fallback;
+        }
+        Matcher matcher = REMOTE_MESSAGE.matcher(new String(content, StandardCharsets.UTF_8));
+        if (!matcher.find()) {
+            return fallback;
+        }
+        return matcher.group(1).replace("\\\"", "\"").replace("\\\\", "\\");
     }
 
     public static <T> T optional(Supplier<T> call) {

@@ -7,6 +7,7 @@ import com.zodiakk.analyticservice.common.exception.ReportUnavailableException;
 import com.zodiakk.analyticservice.common.enums.DataQualityStatus;
 import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.enums.ScreeningEligibilityStatus;
+import com.zodiakk.analyticservice.dashboard.dto.DashboardGrain;
 import com.zodiakk.analyticservice.dashboard.dto.CareerReadinessDashboardDto;
 import com.zodiakk.analyticservice.dashboard.dto.DashboardOverviewDto;
 import com.zodiakk.analyticservice.dashboard.dto.DevelopmentDashboardDto;
@@ -42,6 +43,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -94,10 +97,10 @@ class ReportServiceTest {
         ));
         when(dashboardService.skills()).thenReturn(new SkillDeficitDashboardDto(List.of(new SkillDeficitDashboardDto.Item(skillId, 4, "Java"))));
         when(dashboardService.readiness()).thenReturn(new CareerReadinessDashboardDto(List.of(new CareerReadinessDashboardDto.Bucket("0.8+", 1))));
-        when(dashboardService.dynamics(employeeId)).thenReturn(new DevelopmentDynamicsDto(employeeId, List.of(
+        when(dashboardService.dynamics(eq(employeeId), nullable(LocalDate.class), nullable(LocalDate.class))).thenReturn(new DevelopmentDynamicsDto(employeeId, List.of(
                 new DevelopmentDynamicsDto.Point(assessmentId, OffsetDateTime.parse("2026-11-01T10:00:00Z"), new BigDecimal("0.4"), new BigDecimal("0.5"), false, false)
         )));
-        when(dashboardService.development()).thenReturn(new DevelopmentDashboardDto(List.of(
+        when(dashboardService.development(any(DashboardGrain.class), nullable(LocalDate.class), nullable(LocalDate.class))).thenReturn(new DevelopmentDashboardDto(List.of(
                 new DevelopmentDashboardDto.Point(LocalDate.of(2026, 11, 1), 3, new BigDecimal("0.6"))
         )));
     }
@@ -197,12 +200,12 @@ class ReportServiceTest {
         ReportDocument plans = reports.preview(AnalyticsReportType.DEVELOPMENT_PLAN, employeeId, null, null, null, null, null);
         assertThat(plans.sections().getFirst().table().rows()).isEmpty();
 
-        when(dashboardService.dynamics(employeeId)).thenReturn(new DevelopmentDynamicsDto(employeeId, List.of(
+        when(dashboardService.dynamics(eq(employeeId), nullable(LocalDate.class), nullable(LocalDate.class))).thenReturn(new DevelopmentDynamicsDto(employeeId, List.of(
                 new DevelopmentDynamicsDto.Point(assessmentId, OffsetDateTime.parse("2025-01-01T10:00:00Z"), BigDecimal.ONE, BigDecimal.ONE, true, false),
                 new DevelopmentDynamicsDto.Point(assessmentId, null, BigDecimal.ONE, BigDecimal.ONE, true, false)
         )));
         ReportDocument filtered = reports.preview(AnalyticsReportType.DEVELOPMENT_DYNAMICS, employeeId, null, null, null, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31));
-        assertThat(filtered.sections().getLast().table().rows()).hasSize(1);
+        assertThat(filtered.sections().getLast().table().rows()).hasSize(2);
     }
 
     @Test

@@ -48,7 +48,8 @@ public class AnalyticsJobController {
                 job.getResultId(),
                 job.getCreatedAt(),
                 job.getCompletedAt(),
-                job.getErrorCode()
+                job.getErrorCode(),
+                job.getErrorMessage()
         );
     }
 

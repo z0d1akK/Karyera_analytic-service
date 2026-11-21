@@ -180,7 +180,8 @@ public abstract class AbstractIntegrationTest {
         return builder
                 .header(Headers.USER_ID, userId.toString())
                 .header(Headers.USER_ROLE, role)
-                .header(Headers.USER_EMAIL, "user-" + userId + "@company.com");
+                .header(Headers.USER_EMAIL, "user-" + userId + "@company.com")
+                .header(Headers.INTERNAL_KEY, INTERNAL_API_KEY);
     }
 
     protected <B extends AbstractMockHttpServletRequestBuilder<B>> B asInternal(B builder) {
@@ -224,8 +225,12 @@ public abstract class AbstractIntegrationTest {
         });
         lenient().when(employeeClient.activeIds()).thenAnswer(invocation ->
                 new ActiveEmployeeIdsDto(new ArrayList<>(activeIds)));
-        lenient().when(employeeClient.filterIds(anyBoolean(), any(), any(), any())).thenAnswer(invocation ->
-                new ActiveEmployeeIdsDto(new ArrayList<>(activeIds)));
+        lenient().when(employeeClient.filterIds(
+                anyBoolean(),
+                org.mockito.ArgumentMatchers.nullable(UUID.class),
+                org.mockito.ArgumentMatchers.nullable(UUID.class),
+                org.mockito.ArgumentMatchers.nullable(UUID.class)
+        )).thenAnswer(invocation -> new ActiveEmployeeIdsDto(new ArrayList<>(activeIds)));
         lenient().when(employeeClient.accessScope(any(), any())).thenAnswer(invocation -> {
             UUID employeeId = invocation.getArgument(0);
             UUID actorId = invocation.getArgument(1);
@@ -261,7 +266,7 @@ public abstract class AbstractIntegrationTest {
                 ))
         ));
         lenient().when(projectClient.taskStatistics(any(), any(), any())).thenReturn(new TaskStatisticsDto(
-                null, LocalDate.now().minusYears(1), LocalDate.now(), 3, Map.of(), Map.of("HIGH", 2L), 1
+                null, LocalDate.now().minusYears(1), LocalDate.now(), 3, Map.of(), Map.of("HIGH", 2L), 1, Map.of()
         ));
         lenient().when(timeClient.approvedSummary(any(), any(), any())).thenAnswer(invocation ->
                 new ApprovedSummaryDto(

@@ -8,7 +8,7 @@ import com.zodiakk.analyticservice.common.enums.DataQualityStatus;
 import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.exception.AssessmentNotFoundException;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
-import com.zodiakk.analyticservice.integration.client.IntelligenceClient;
+import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerExplanationResponse;
 import com.zodiakk.analyticservice.integration.dto.CareerPathInterpretationResponse;
 import com.zodiakk.analyticservice.integration.dto.DevelopmentRecommendationResponse;
@@ -46,7 +46,7 @@ class RecommendationServiceTest {
     @Mock
     private AiRecommendationRepository recommendationRepository;
     @Mock
-    private IntelligenceClient intelligenceClient;
+    private RateLimitedIntelligence intelligenceClient;
     @Mock
     private EmployeeClient employeeClient;
     @Mock

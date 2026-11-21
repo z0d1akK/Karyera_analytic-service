@@ -166,15 +166,21 @@ public class AssessmentEngine {
     }
 
     public RequirementDto loadRequirement(UUID positionId, UUID gradeId, UUID requirementId) {
-        RequirementDto requirement = requirementId == null
-                ? IntegrationCalls.required(
-                () -> careerClient.currentRequirement(positionId, gradeId),
-                "Опубликованные требования к должности не найдены"
-        )
-                : IntegrationCalls.required(
-                () -> careerClient.requirement(requirementId),
-                "Версия требований не найдена"
-        );
+        RequirementDto requirement;
+        try {
+            requirement = requirementId == null
+                    ? IntegrationCalls.required(
+                    () -> careerClient.currentRequirement(positionId, gradeId),
+                    "Опубликованные требования к должности не найдены"
+            )
+                    : IntegrationCalls.required(
+                    () -> careerClient.requirement(requirementId),
+                    "Версия требований не найдена"
+            );
+        } catch (InsufficientDataException ex) {
+            throw new InsufficientDataException(ex.getMessage()
+                    + " Выберите должность и грейд с опубликованными требованиями или опубликуйте их. Смена режима оценки результат не даст.");
+        }
 
         if (requirement.skills() == null || requirement.skills().isEmpty()) {
             throw new InsufficientDataException("В требованиях нет навыков");

@@ -8,11 +8,11 @@ import com.zodiakk.analyticservice.assessment.repository.AssessmentSkillGapRepos
 import com.zodiakk.analyticservice.integration.client.CareerClient;
 import com.zodiakk.analyticservice.integration.dto.AvailableTargetsDto;
 import com.zodiakk.analyticservice.integration.dto.CareerProfileDto;
-import com.zodiakk.analyticservice.recommendation.service.RecommendationService;
 import com.zodiakk.analyticservice.integration.dto.RequirementDto;
 import com.zodiakk.analyticservice.integration.support.IntegrationCalls;
 import com.zodiakk.analyticservice.job.dto.AssessmentJobParameters;
 import com.zodiakk.analyticservice.job.dto.CareerOptionsJobParameters;
+import com.zodiakk.analyticservice.job.dto.RecommendationJobParameters;
 import com.zodiakk.analyticservice.job.entity.AnalyticsJob;
 import com.zodiakk.analyticservice.job.service.AnalyticsJobService;
 import com.zodiakk.analyticservice.job.service.JobCompletionService;
@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -58,6 +59,7 @@ public class AnalyticsJobWorker {
                     case CAREER_ASSESSMENT -> runAssessment(job);
                     case TALENT_SCREENING -> screeningProcessor.process(job);
                     case CAREER_RECOMMENDATIONS -> runCareerOptions(job);
+                    case GENERATE_RECOMMENDATIONS -> runGenerateRecommendations(job);
                     case PROFILE_REFRESH -> profileProjectionService.refreshFromJob(job);
                 }
             } catch (InsufficientDataException ex) {
@@ -67,6 +69,12 @@ public class AnalyticsJobWorker {
                 jobService.retry(job.getId(), "Временная ошибка выполнения задания");
             }
         }
+    }
+
+    private void runGenerateRecommendations(AnalyticsJob job) {
+        RecommendationJobParameters parameters = jobService.read(job.getParameters(), RecommendationJobParameters.class);
+        var recommendation = recommendationService.generateUnchecked(parameters.assessmentId());
+        jobService.complete(job.getId(), recommendation.getId(), Map.of("assessmentId", parameters.assessmentId()));
     }
 
     private void runAssessment(AnalyticsJob job) {
@@ -95,7 +103,7 @@ public class AnalyticsJobWorker {
         int limit = Math.max(parameters.maxOptions(), 1);
         List<AvailableTargetsDto.Target> selected = targets.targets() == null
                 ? List.of()
-                : targets.targets().stream().limit(limit).toList();
+                : targets.targets();
         List<CareerOptionResult> options = new ArrayList<>();
 
         List<CareerAssessment> assessed = new ArrayList<>();
@@ -134,7 +142,12 @@ public class AnalyticsJobWorker {
         }
 
         options.sort(Comparator.comparing(CareerOptionResult::totalScore).reversed());
-        String interpretation = null;
+        if (options.size() > limit) {
+            options = new ArrayList<>(options.subList(0, limit));
+            var kept = options.stream().map(CareerOptionResult::assessmentId).collect(java.util.stream.Collectors.toSet());
+            assessed.removeIf(assessment -> !kept.contains(assessment.getId()));
+        }
+        String interpretation;
         try {
             interpretation = recommendationService.interpretCareerOptions(
                     parameters.employeeId(),
