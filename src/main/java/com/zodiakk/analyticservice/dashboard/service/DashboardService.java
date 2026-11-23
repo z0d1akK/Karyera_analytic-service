@@ -263,8 +263,14 @@ public class DashboardService {
     private List<CareerAssessment> visibleLatest() {
         List<UUID> visible = accessService.visibleEmployeeIds();
         Map<UUID, CareerAssessment> latest = new LinkedHashMap<>();
+        if (visible != null && visible.isEmpty()) {
+            return List.of();
+        }
 
-        for (CareerAssessment assessment : assessmentRepository.findLatestFresh()) {
+        List<CareerAssessment> source = visible == null
+                ? assessmentRepository.findLatestFresh()
+                : assessmentRepository.findLatestFreshByEmployeeIdIn(visible);
+        for (CareerAssessment assessment : source) {
             if (visible != null && !visible.contains(assessment.getEmployeeId())) {
                 continue;
             }

@@ -61,6 +61,30 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
             """, nativeQuery = true)
     List<CareerAssessment> findLatestFresh();
 
+    @Query(value = """
+            SELECT a.*
+            FROM career_assessments a
+            WHERE a.is_stale = false
+              AND a.employee_id IN (:employeeIds)
+              AND NOT EXISTS (
+                  SELECT 1 FROM analytics_jobs child_job
+                  WHERE child_job.id = a.job_id
+                    AND child_job.parameters @> CAST('{"child":true}' AS jsonb)
+              )
+              AND a.calculated_at = (
+                  SELECT MAX(other.calculated_at)
+                  FROM career_assessments other
+                  WHERE other.employee_id = a.employee_id
+                    AND other.is_stale = false
+                    AND NOT EXISTS (
+                        SELECT 1 FROM analytics_jobs other_child
+                        WHERE other_child.id = other.job_id
+                          AND other_child.parameters @> CAST('{"child":true}' AS jsonb)
+                    )
+              )
+            """, nativeQuery = true)
+    List<CareerAssessment> findLatestFreshByEmployeeIdIn(@Param("employeeIds") List<UUID> employeeIds);
+
     @Query("""
             SELECT a
             FROM CareerAssessment a

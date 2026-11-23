@@ -35,6 +35,8 @@ import com.zodiakk.analyticservice.job.repository.AnalyticsJobRepository;
 import com.zodiakk.analyticservice.screening.entity.ScreeningResult;
 import com.zodiakk.analyticservice.screening.repository.ScreeningResultRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -75,7 +77,10 @@ public class AssessmentEngine {
     private final AssessmentCalculator assessmentCalculator = new AssessmentCalculator();
     private final AssessmentReadinessService readinessService;
 
-    @Transactional
+    @Autowired
+    @Lazy
+    private AssessmentEngine self;
+
     public CareerAssessment executeForExistingJob(
             AnalyticsJob job,
             UUID employeeId,
@@ -90,18 +95,29 @@ public class AssessmentEngine {
         }
 
         AssessmentMode mode = AssessmentMode.from(readMode(job));
-        return persist(
-                job,
-                employeeId,
-                targetPositionId,
-                targetGradeId,
-                loadProfile(employeeId),
-                loadRequirement(targetPositionId, targetGradeId, requirementId),
-                mode
-        );
+        CareerProfileDto profile = loadProfile(employeeId);
+        RequirementDto requirement = loadRequirement(targetPositionId, targetGradeId, requirementId);
+        TaskStatisticsDto statistics = loadTaskStatistics(employeeId);
+        try {
+            return self.persist(
+                    job,
+                    employeeId,
+                    targetPositionId,
+                    targetGradeId,
+                    profile,
+                    requirement,
+                    mode,
+                    statistics
+            );
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            List<CareerAssessment> created = assessmentRepository.findAllByJobId(job.getId());
+            if (!created.isEmpty()) {
+                return created.getFirst();
+            }
+            throw ex;
+        }
     }
 
-    @Transactional
     public CareerAssessment executeAsChildJob(
             UUID requestedBy,
             UUID employeeId,
@@ -110,6 +126,30 @@ public class AssessmentEngine {
             RequirementDto requirement,
             CareerProfileDto profile,
             UUID screeningId
+    ) {
+        TaskStatisticsDto statistics = loadTaskStatistics(employeeId);
+        return self.saveChildJob(
+                requestedBy,
+                employeeId,
+                targetPositionId,
+                targetGradeId,
+                requirement,
+                profile,
+                screeningId,
+                statistics
+        );
+    }
+
+    @Transactional
+    public CareerAssessment saveChildJob(
+            UUID requestedBy,
+            UUID employeeId,
+            UUID targetPositionId,
+            UUID targetGradeId,
+            RequirementDto requirement,
+            CareerProfileDto profile,
+            UUID screeningId,
+            TaskStatisticsDto statistics
     ) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         AnalyticsJob child = AnalyticsJob.builder()
@@ -137,7 +177,8 @@ public class AssessmentEngine {
                 targetGradeId,
                 profile,
                 requirement,
-                AssessmentMode.FULL
+                AssessmentMode.FULL,
+                statistics
         );
         child.setResultId(assessment.getId());
         jobRepository.save(child);
@@ -163,6 +204,14 @@ public class AssessmentEngine {
                 () -> employeeClient.careerProfile(employeeId),
                 "Профиль сотрудника не найден"
         );
+    }
+
+    public TaskStatisticsDto loadTaskStatistics(UUID employeeId) {
+        try {
+            return projectClient.taskStatistics(employeeId, null, null);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     public RequirementDto loadRequirement(UUID positionId, UUID gradeId, UUID requirementId) {
@@ -206,14 +255,16 @@ public class AssessmentEngine {
         }
     }
 
-    private CareerAssessment persist(
+    @Transactional
+    public CareerAssessment persist(
             AnalyticsJob job,
             UUID employeeId,
             UUID targetPositionId,
             UUID targetGradeId,
             CareerProfileDto profile,
             RequirementDto requirement,
-            AssessmentMode mode
+            AssessmentMode mode,
+            TaskStatisticsDto statistics
     ) {
         Map<UUID, Integer> levels = new LinkedHashMap<>();
         Map<UUID, String> skillNames = new LinkedHashMap<>();
@@ -257,12 +308,6 @@ public class AssessmentEngine {
             experienceScore = experienceCalculator.score(coveredMonths, requirement.minExperienceMonths());
         }
 
-        TaskStatisticsDto statistics;
-        try {
-            statistics = projectClient.taskStatistics(employeeId, null, null);
-        } catch (RuntimeException ex) {
-            statistics = null;
-        }
         Map<String, Long> complexity = statistics == null || statistics.completedByComplexity() == null
                 ? Map.of()
                 : statistics.completedByComplexity();

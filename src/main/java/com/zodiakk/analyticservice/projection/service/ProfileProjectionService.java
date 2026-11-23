@@ -51,7 +51,6 @@ public class ProfileProjectionService {
         return assessmentRepository.markStaleByTarget(positionId, gradeId);
     }
 
-    @Transactional
     public void refreshFromJob(AnalyticsJob job) {
         UUID employeeId = UUID.fromString(jobService.read(job.getParameters(), JsonNode.class).path("employeeId").asString());
         CareerProfileDto profile = assessmentEngine.loadProfile(employeeId);

@@ -148,7 +148,10 @@ public class AnalyticsJobWorker {
             throw new InsufficientDataException("Нет опубликованных требований для карьерных направлений");
         }
 
-        options.sort(Comparator.comparing(CareerOptionResult::totalScore).reversed());
+        options.sort(Comparator
+                .comparing(CareerOptionResult::mandatoryRequirementsMet)
+                .reversed()
+                .thenComparing(CareerOptionResult::totalScore, Comparator.nullsLast(Comparator.reverseOrder())));
         if (options.size() > limit) {
             options = new ArrayList<>(options.subList(0, limit));
             var kept = options.stream().map(CareerOptionResult::assessmentId).collect(java.util.stream.Collectors.toSet());

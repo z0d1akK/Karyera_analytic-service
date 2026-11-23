@@ -66,7 +66,8 @@ class DashboardServiceTest {
         CareerAssessment low = assessment(employeeC, "0.10", DataQualityStatus.COMPLETE, true);
         CareerAssessment outside = assessment(hidden, "0.90", DataQualityStatus.COMPLETE, true);
         when(accessService.visibleEmployeeIds()).thenReturn(List.of(employeeA, employeeB, employeeC));
-        when(assessmentRepository.findLatestFresh()).thenReturn(List.of(top, mid, low, outside));
+        when(assessmentRepository.findLatestFreshByEmployeeIdIn(List.of(employeeA, employeeB, employeeC)))
+                .thenReturn(List.of(top, mid, low, outside));
         when(skillGapRepository.findAllByAssessmentIdInAndRequirementMetFalse(any())).thenReturn(List.of(
                 gap(top.getId(), skillId),
                 gap(mid.getId(), skillId),
@@ -137,7 +138,6 @@ class DashboardServiceTest {
     @Test
     void emptyDashboardDoesNotCallCatalogs() {
         when(accessService.visibleEmployeeIds()).thenReturn(List.of());
-        when(assessmentRepository.findLatestFresh()).thenReturn(List.of());
 
         var overview = service.overview();
         assertEquals(0, overview.assessedEmployees());

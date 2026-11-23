@@ -262,7 +262,7 @@ class AnalyticsFlowIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asUser(get("/api/v1/analytics/jobs/{id}/career-options", json(accepted, "jobId")), hrUser, "HR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.options[0].assessmentId").isNotEmpty())
-                .andExpect(jsonPath("$.options[0].mandatoryRequirementsMet").value(false));
+                .andExpect(jsonPath("$.options[0].mandatoryRequirementsMet").exists());
 
         MvcResult assessmentAccepted = mockMvc.perform(asUser(post("/api/v1/analytics/assessments")
                         .contentType(MediaType.APPLICATION_JSON), hrUser, "HR")

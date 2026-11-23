@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -15,6 +16,7 @@ import java.util.UUID;
 public interface ProcessedEventRepository extends JpaRepository<ProcessedEvent, UUID> {
 
     @Modifying
+    @Transactional
     @Query(value = """
             INSERT INTO processed_events (event_id, processed_at)
             VALUES (:eventId, CURRENT_TIMESTAMP)
@@ -23,6 +25,7 @@ public interface ProcessedEventRepository extends JpaRepository<ProcessedEvent, 
     int registerIfAbsent(@Param("eventId") UUID eventId);
 
     @Modifying
+    @Transactional
     @Query(value = "DELETE FROM processed_events WHERE processed_at < :cutoff", nativeQuery = true)
     int deleteProcessedBefore(@Param("cutoff") OffsetDateTime cutoff);
 }

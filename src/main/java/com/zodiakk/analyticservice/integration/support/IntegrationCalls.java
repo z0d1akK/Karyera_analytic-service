@@ -30,7 +30,11 @@ public final class IntegrationCalls {
         } catch (RuntimeException ex) {
             FeignException clientError = clientError(ex);
             if (clientError != null) {
-                throw new InsufficientDataException(remoteMessage(clientError, missingMessage));
+                int status = clientError.status();
+                if (status == 404 || status == 400) {
+                    throw new InsufficientDataException(remoteMessage(clientError, missingMessage));
+                }
+                throw new TransientIntegrationException("Временная ошибка интеграции", clientError);
             }
             throw new TransientIntegrationException("Временная ошибка интеграции", ex);
         }

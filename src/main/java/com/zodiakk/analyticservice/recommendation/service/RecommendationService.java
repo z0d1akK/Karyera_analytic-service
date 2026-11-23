@@ -62,7 +62,6 @@ public class RecommendationService {
         accessService.requireSelfOrManager(assessment.getEmployeeId());
     }
 
-    @Transactional
     public AiRecommendation generate(UUID assessmentId) {
         CareerAssessment assessment = assessmentRepository.findById(assessmentId)
                 .orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
@@ -85,7 +84,6 @@ public class RecommendationService {
         return recommendation;
     }
 
-    @Transactional
     public AiRecommendation generateUnchecked(UUID assessmentId) {
         CareerAssessment assessment = assessmentRepository.findById(assessmentId)
                 .orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
@@ -143,7 +141,7 @@ public class RecommendationService {
             recommendation.setStatus(RecommendationStatus.FAILED);
             recommendation.setErrorCode(KafkaEventConstants.ERROR_INVALID_EXPLANATION);
         }
-        return recommendation;
+        return recommendationRepository.save(recommendation);
     }
 
     @Transactional(readOnly = true)

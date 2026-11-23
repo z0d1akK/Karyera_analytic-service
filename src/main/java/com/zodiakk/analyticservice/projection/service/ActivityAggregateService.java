@@ -8,7 +8,6 @@ import com.zodiakk.analyticservice.projection.entity.EmployeeActivityAggregate;
 import com.zodiakk.analyticservice.projection.repository.EmployeeActivityAggregateRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -30,7 +29,6 @@ public class ActivityAggregateService {
 
     private final ProjectClient projectClient;
 
-    @Transactional
     public void rebuildEmployeePeriod(UUID employeeId, LocalDate from, LocalDate to) {
         YearMonth start = YearMonth.from(from);
         YearMonth end = YearMonth.from(to);
@@ -40,12 +38,10 @@ public class ActivityAggregateService {
         }
     }
 
-    @Transactional
     public void rebuildProject(UUID projectId, LocalDate monthDate) {
         rebuildProject(projectId, monthDate, null);
     }
 
-    @Transactional
     public void rebuildProject(UUID projectId, LocalDate monthDate, UUID employeeId) {
         LocalDate periodStart = monthDate == null
                 ? YearMonth.now(ZoneOffset.UTC).atDay(1)

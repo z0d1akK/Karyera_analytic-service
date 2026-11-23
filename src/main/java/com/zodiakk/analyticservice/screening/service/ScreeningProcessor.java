@@ -1,6 +1,7 @@
 package com.zodiakk.analyticservice.screening.service;
 
 import com.zodiakk.analyticservice.assessment.service.AssessmentEngine;
+import com.zodiakk.analyticservice.config.MethodologyProperties;
 import com.zodiakk.analyticservice.common.constants.KafkaEventConstants;
 import com.zodiakk.analyticservice.common.enums.ScreeningEligibilityStatus;
 import com.zodiakk.analyticservice.common.enums.ScreeningStatus;
@@ -48,6 +49,7 @@ public class ScreeningProcessor {
     private final OutboxEventService outboxEventService;
     private final RateLimitedIntelligence intelligenceClient;
     private final EmployeeClient employeeClient;
+    private final MethodologyProperties methodology;
     private final ScreeningProcessor self;
 
     public ScreeningProcessor(
@@ -59,6 +61,7 @@ public class ScreeningProcessor {
             OutboxEventService outboxEventService,
             RateLimitedIntelligence intelligenceClient,
             EmployeeClient employeeClient,
+            MethodologyProperties methodology,
             @Lazy ScreeningProcessor self
     ) {
         this.assessmentEngine = assessmentEngine;
@@ -69,6 +72,7 @@ public class ScreeningProcessor {
         this.outboxEventService = outboxEventService;
         this.intelligenceClient = intelligenceClient;
         this.employeeClient = employeeClient;
+        this.methodology = methodology;
         this.self = self;
     }
 
@@ -145,7 +149,7 @@ public class ScreeningProcessor {
                 .targetGradeId(parameters.targetGradeId())
                 .requirementId(requirement.requirementId())
                 .requirementRevision(requirement.revision() == null ? 0 : requirement.revision())
-                .methodologyVersion(requirement.revision() == null ? "1.0" : "1.0")
+                .methodologyVersion(methodology.version())
                 .status(ScreeningStatus.RUNNING)
                 .candidateCount(parameters.candidateIds() == null ? 0 : parameters.candidateIds().size())
                 .evaluatedCount(0)

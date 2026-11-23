@@ -92,7 +92,7 @@ class RecommendationServiceTest {
         )));
         when(intelligenceClient.explain(any())).thenReturn(new CareerExplanationResponse(
                 UUID.randomUUID(), assessment.getId(), "Модель объяснила", List.of(), List.of(), List.of(),
-                "qwen2.5:14b", 1, "COMPLETED"
+                "qwen2.5:3b", 1, "COMPLETED"
         ));
         when(intelligenceClient.recommend(any())).thenReturn(new DevelopmentRecommendationResponse(
                 UUID.randomUUID(),

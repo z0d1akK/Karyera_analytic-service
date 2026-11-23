@@ -40,10 +40,30 @@ class IntegrationCallsTest {
     }
 
     @Test
+    void forbiddenBecomesTransient() {
+        TransientIntegrationException error = assertThrows(
+                TransientIntegrationException.class,
+                () -> IntegrationCalls.required(() -> {
+                    throw forbidden();
+                }, "missing")
+        );
+        assertEquals("Временная ошибка интеграции", error.getMessage());
+    }
+
+    @Test
     void otherFailuresAreTransientAndOptionalCallsCollapse() {
         assertThrows(TransientIntegrationException.class,
                 () -> IntegrationCalls.required(() -> { throw new IllegalStateException("down"); }, "missing"));
         assertNull(IntegrationCalls.optional(() -> { throw new IllegalStateException("down"); }));
+    }
+
+    private FeignException.Forbidden forbidden() {
+        return new FeignException.Forbidden(
+                "denied",
+                Request.create(Request.HttpMethod.GET, "/denied", Map.of(), null, StandardCharsets.UTF_8, null),
+                "{\"message\":\"Недостаточно прав\"}".getBytes(StandardCharsets.UTF_8),
+                Map.of()
+        );
     }
 
     private FeignException.NotFound notFound() {

@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -33,25 +32,21 @@ public class InboundEventConsumer {
     private final ActivityAggregateService activityAggregateService;
 
     @KafkaListener(topics = "${app.kafka.topics.employee-events}", groupId = "${spring.kafka.consumer.group-id}")
-    @Transactional
     public void consumeEmployee(String message) {
         consume(message);
     }
 
     @KafkaListener(topics = "${app.kafka.topics.career-events}", groupId = "${spring.kafka.consumer.group-id}")
-    @Transactional
     public void consumeCareer(String message) {
         consume(message);
     }
 
     @KafkaListener(topics = "${app.kafka.topics.project-events}", groupId = "${spring.kafka.consumer.group-id}")
-    @Transactional
     public void consumeProject(String message) {
         consume(message);
     }
 
     @KafkaListener(topics = "${app.kafka.topics.time-events}", groupId = "${spring.kafka.consumer.group-id}")
-    @Transactional
     public void consumeTime(String message) {
         consume(message);
     }

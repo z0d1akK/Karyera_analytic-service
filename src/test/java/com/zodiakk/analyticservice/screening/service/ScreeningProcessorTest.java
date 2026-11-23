@@ -85,7 +85,8 @@ class ScreeningProcessorTest {
                 .build();
         ScreeningProcessor processor = new ScreeningProcessor(
                 assessmentEngine, careerClient, screeningRepository, resultRepository, jobService,
-                outboxEventService, intelligenceClient, employeeClient, self
+                outboxEventService, intelligenceClient, employeeClient,
+                new com.zodiakk.analyticservice.config.MethodologyProperties("1.0", null, null, null), self
         );
 
         when(jobService.read(any(), eq(ScreeningJobParameters.class))).thenReturn(parameters);
@@ -182,7 +183,8 @@ class ScreeningProcessorTest {
 
         ScreeningProcessor processor = new ScreeningProcessor(
                 assessmentEngine, careerClient, screeningRepository, resultRepository, jobService,
-                outboxEventService, intelligenceClient, employeeClient, self
+                outboxEventService, intelligenceClient, employeeClient,
+                new com.zodiakk.analyticservice.config.MethodologyProperties("1.0", null, null, null), self
         );
         assertThrows(InsufficientDataException.class, () -> processor.process(job));
     }
