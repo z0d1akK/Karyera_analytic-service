@@ -2,7 +2,6 @@ package com.zodiakk.analyticservice.assessment.repository;
 
 import com.zodiakk.analyticservice.assessment.entity.CareerAssessment;
 
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -16,17 +15,6 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
     List<CareerAssessment> findAllByEmployeeIdOrderByCalculatedAtDesc(UUID employeeId);
 
     List<CareerAssessment> findAllByJobId(UUID jobId);
-
-    List<CareerAssessment> findAllByEmployeeIdAndIsStaleTrue(UUID employeeId);
-
-    List<CareerAssessment> findAllByTargetPositionIdAndTargetGradeIdOrderByCalculatedAtDesc(
-            UUID targetPositionId,
-            UUID targetGradeId
-    );
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT a FROM CareerAssessment a WHERE a.id = :assessmentId")
-    Optional<CareerAssessment> findByIdForUpdate(@Param("assessmentId") UUID assessmentId);
 
     @Modifying(clearAutomatically = true)
     @Query("""
@@ -50,17 +38,27 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
             @Param("gradeId") UUID gradeId
     );
 
-    @Query("""
-            SELECT a
-            FROM CareerAssessment a
-            WHERE a.isStale = false
-              AND a.calculatedAt = (
-                  SELECT MAX(other.calculatedAt)
-                  FROM CareerAssessment other
-                  WHERE other.employeeId = a.employeeId
-                    AND other.isStale = false
+    @Query(value = """
+            SELECT a.*
+            FROM career_assessments a
+            WHERE a.is_stale = false
+              AND NOT EXISTS (
+                  SELECT 1 FROM analytics_jobs child_job
+                  WHERE child_job.id = a.job_id
+                    AND child_job.parameters @> CAST('{"child":true}' AS jsonb)
               )
-            """)
+              AND a.calculated_at = (
+                  SELECT MAX(other.calculated_at)
+                  FROM career_assessments other
+                  WHERE other.employee_id = a.employee_id
+                    AND other.is_stale = false
+                    AND NOT EXISTS (
+                        SELECT 1 FROM analytics_jobs other_child
+                        WHERE other_child.id = other.job_id
+                          AND other_child.parameters @> CAST('{"child":true}' AS jsonb)
+                    )
+              )
+            """, nativeQuery = true)
     List<CareerAssessment> findLatestFresh();
 
     @Query("""

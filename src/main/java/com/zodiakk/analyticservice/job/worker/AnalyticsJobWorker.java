@@ -64,6 +64,13 @@ public class AnalyticsJobWorker {
                 }
             } catch (InsufficientDataException ex) {
                 completionService.fail(job, KafkaEventConstants.ERROR_INSUFFICIENT_DATA, ex.getMessage());
+            } catch (org.springframework.web.server.ResponseStatusException ex) {
+                if (ex.getStatusCode().is4xxClientError()) {
+                    completionService.fail(job, KafkaEventConstants.ERROR_INSUFFICIENT_DATA, ex.getReason());
+                } else {
+                    log.warn("Analytics job {} will be retried", job.getId(), ex);
+                    jobService.retry(job.getId(), "Временная ошибка выполнения задания");
+                }
             } catch (RuntimeException ex) {
                 log.warn("Analytics job {} will be retried", job.getId(), ex);
                 jobService.retry(job.getId(), "Временная ошибка выполнения задания");

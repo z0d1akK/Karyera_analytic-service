@@ -1,6 +1,5 @@
 package com.zodiakk.analyticservice.job.repository;
 
-import com.zodiakk.analyticservice.common.enums.*;
 import com.zodiakk.analyticservice.job.entity.AnalyticsJob;
 
 import jakarta.persistence.LockModeType;
@@ -14,22 +13,7 @@ import java.util.*;
 @Repository
 public interface AnalyticsJobRepository extends JpaRepository<AnalyticsJob, UUID> {
 
-    List<AnalyticsJob> findAllByStatus(AnalyticsJobStatus status);
-
-    List<AnalyticsJob> findAllByJobTypeAndStatus(AnalyticsJobType jobType, AnalyticsJobStatus status);
-
     Optional<AnalyticsJob> findByIdempotencyKey(String idempotencyKey);
-
-    @Query("""
-            SELECT j FROM AnalyticsJob j
-            WHERE j.status IN :statuses
-              AND (j.nextAttemptAt IS NULL OR j.nextAttemptAt <= :now)
-            ORDER BY j.createdAt
-            """)
-    List<AnalyticsJob> findAvailable(
-            @Param("statuses") Collection<AnalyticsJobStatus> statuses,
-            @Param("now") OffsetDateTime now
-    );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT j FROM AnalyticsJob j WHERE j.id = :jobId")
@@ -38,7 +22,7 @@ public interface AnalyticsJobRepository extends JpaRepository<AnalyticsJob, UUID
     @Query(value = """
             SELECT *
             FROM analytics_jobs
-            WHERE status IN ('PENDING', 'RETRY_WAIT')
+            WHERE status IN ('PENDING', 'RETRY_WAIT', 'RUNNING')
               AND (next_attempt_at IS NULL OR next_attempt_at <= :now)
               AND (locked_until IS NULL OR locked_until <= :now)
             ORDER BY created_at, id

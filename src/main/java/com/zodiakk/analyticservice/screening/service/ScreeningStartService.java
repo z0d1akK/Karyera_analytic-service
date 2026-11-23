@@ -53,7 +53,7 @@ public class ScreeningStartService {
         CandidateSelectionDto resolved = selection == null
                 ? CandidateSelectionDto.builder().type("FILTER").activeOnly(true).build()
                 : selection;
-        List<UUID> candidateIds = resolveCandidates(resolved, targetPositionId, targetGradeId);
+        List<UUID> candidateIds = resolveCandidates(resolved);
 
         return jobService.create(
                 AnalyticsJobType.TALENT_SCREENING,
@@ -72,11 +72,7 @@ public class ScreeningStartService {
         );
     }
 
-    private List<UUID> resolveCandidates(
-            CandidateSelectionDto selection,
-            UUID targetPositionId,
-            UUID targetGradeId
-    ) {
+    private List<UUID> resolveCandidates(CandidateSelectionDto selection) {
         String type = selection.getType() == null ? "FILTER" : selection.getType().trim().toUpperCase();
         if ("EXPLICIT".equals(type)) {
             List<UUID> ids = selection.getEmployeeIds() == null ? List.of() : List.copyOf(selection.getEmployeeIds());
@@ -88,12 +84,9 @@ public class ScreeningStartService {
         if (!"FILTER".equals(type)) {
             throw new IllegalArgumentException("Неизвестный тип отбора кандидатов: " + selection.getType());
         }
-        UUID positionId = selection.getPositionId() != null ? selection.getPositionId() : targetPositionId;
-        UUID gradeId = selection.getGradeId() != null ? selection.getGradeId() : targetGradeId;
+        UUID positionId = selection.getPositionId();
+        UUID gradeId = selection.getGradeId();
         UUID departmentId = selection.getDepartmentId();
-        if (positionId == null && gradeId == null && departmentId == null) {
-            throw new InsufficientDataException("Для отбора FILTER укажите должность, грейд или подразделение");
-        }
         boolean activeOnly = selection.getActiveOnly() == null || selection.getActiveOnly();
         ActiveEmployeeIdsDto filtered = IntegrationCalls.required(
                 () -> employeeClient.filterIds(activeOnly, positionId, gradeId, departmentId),

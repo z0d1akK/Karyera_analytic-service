@@ -28,18 +28,18 @@ public final class IntegrationCalls {
         } catch (InsufficientDataException ex) {
             throw ex;
         } catch (RuntimeException ex) {
-            FeignException missing = notFound(ex);
-            if (missing != null) {
-                throw new InsufficientDataException(remoteMessage(missing, missingMessage));
+            FeignException clientError = clientError(ex);
+            if (clientError != null) {
+                throw new InsufficientDataException(remoteMessage(clientError, missingMessage));
             }
             throw new TransientIntegrationException("Временная ошибка интеграции", ex);
         }
     }
 
-    private static FeignException notFound(Throwable error) {
+    private static FeignException clientError(Throwable error) {
         Throwable current = error;
         while (current != null) {
-            if (current instanceof FeignException feign && feign.status() == 404) {
+            if (current instanceof FeignException feign && feign.status() >= 400 && feign.status() < 500) {
                 return feign;
             }
             current = current.getCause();
