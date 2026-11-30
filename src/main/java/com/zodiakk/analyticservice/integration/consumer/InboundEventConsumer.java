@@ -7,8 +7,11 @@ import com.zodiakk.analyticservice.projection.service.ActivityAggregateService;
 import com.zodiakk.analyticservice.projection.service.ProfileProjectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import com.zodiakk.analyticservice.common.tx.WriteTransactions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,6 +34,13 @@ public class InboundEventConsumer {
 
     private final ActivityAggregateService activityAggregateService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @KafkaListener(topics = "${app.kafka.topics.employee-events}", groupId = "${spring.kafka.consumer.group-id}")
     public void consumeEmployee(String message) {
         consume(message);
@@ -51,16 +61,22 @@ public class InboundEventConsumer {
         consume(message);
     }
 
-    private void consume(String message) {
+    public void consume(String message) {
         Envelope envelope = objectMapper.readValue(message, Envelope.class);
 
-        if (processedEventRepository.registerIfAbsent(envelope.eventId()) == 0) {
+        Integer claimed = WriteTransactions.execute(transactionManager, () ->
+                processedEventRepository.registerIfAbsent(envelope.eventId()));
+        if (claimed == null || claimed == 0) {
             return;
         }
 
         try {
             apply(envelope);
         } catch (RuntimeException ex) {
+            WriteTransactions.execute(transactionManager, () -> {
+                processedEventRepository.deleteById(envelope.eventId());
+                return null;
+            });
             log.warn("Failed to apply inbound event {}: {}", envelope.eventType(), ex.getMessage());
             throw ex;
         }

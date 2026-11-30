@@ -1,5 +1,7 @@
 package com.zodiakk.analyticservice.job.controller;
 
+import java.util.List;
+
 import com.zodiakk.analyticservice.common.enums.AnalyticsJobType;
 import com.zodiakk.analyticservice.job.dto.response.JobStatusResponseDto;
 import com.zodiakk.analyticservice.job.entity.AnalyticsJob;
@@ -34,7 +36,7 @@ public class AnalyticsJobController {
         int evaluated = 0;
         int total = 0;
         if (job.getJobType() == AnalyticsJobType.TALENT_SCREENING) {
-            java.util.List<TalentScreening> screenings = screeningRepository.findAllByJobId(job.getId());
+            List<TalentScreening> screenings = screeningRepository.findAllByJobId(job.getId());
             if (!screenings.isEmpty()) {
                 evaluated = screenings.getFirst().getEvaluatedCount() == null ? 0 : screenings.getFirst().getEvaluatedCount();
                 total = screenings.getFirst().getCandidateCount() == null ? 0 : screenings.getFirst().getCandidateCount();
@@ -58,7 +60,7 @@ public class AnalyticsJobController {
         AnalyticsJob job = jobService.getVisible(id);
 
         if (job.getResult() == null) {
-            return new AnalyticsJobWorker.CareerOptionsResult(null, java.util.List.of(), null);
+            return new AnalyticsJobWorker.CareerOptionsResult(null, List.of(), null);
         }
 
         try {

@@ -219,6 +219,19 @@ class ReportServiceTest {
         assertThat(reports.available()).extracting(ReportDescriptor::type).doesNotContain(AnalyticsReportType.TALENT_RESERVE);
     }
 
+    @Test
+    void rejectsWorkforceAndReserveReportsForAForeignEmployee() {
+        org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("Нет доступа"))
+                .when(accessService).requireSelfOrManager(employeeId);
+
+        assertThatThrownBy(() -> reports.preview(
+                AnalyticsReportType.WORKFORCE_POTENTIAL, employeeId, null, null, null, null, null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThatThrownBy(() -> reports.preview(
+                AnalyticsReportType.TALENT_RESERVE, employeeId, null, reserveId, null, null, null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
     private CareerProfileDto profile() {
         return new CareerProfileDto(
                 employeeId,

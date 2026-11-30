@@ -9,13 +9,4 @@ import java.util.*;
 
 @Repository
 public interface EmployeeAnalyticsProfileRepository extends JpaRepository<EmployeeAnalyticsProfile, UUID> {
-
-    List<EmployeeAnalyticsProfile> findAllByActiveTrue();
-
-    List<EmployeeAnalyticsProfile> findAllByPositionId(UUID positionId);
-
-    List<EmployeeAnalyticsProfile> findAllByGradeId(UUID gradeId);
-
-    List<EmployeeAnalyticsProfile> findAllByStaleTrue();
-
 }

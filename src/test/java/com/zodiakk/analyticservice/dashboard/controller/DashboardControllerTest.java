@@ -9,6 +9,7 @@ import com.zodiakk.analyticservice.dashboard.dto.DevelopmentDynamicsDto;
 import com.zodiakk.analyticservice.dashboard.dto.ProjectActivityDashboardDto;
 import com.zodiakk.analyticservice.dashboard.dto.SkillDeficitDashboardDto;
 import com.zodiakk.analyticservice.dashboard.service.DashboardService;
+import com.zodiakk.analyticservice.security.access.AnalyticsAccessService;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -17,6 +18,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DashboardControllerTest {
@@ -24,7 +26,8 @@ class DashboardControllerTest {
     @Test
     void delegatesEveryDashboardEndpoint() {
         DashboardService dashboardService = mock(DashboardService.class);
-        DashboardController controller = new DashboardController(dashboardService);
+        AnalyticsAccessService accessService = mock(AnalyticsAccessService.class);
+        DashboardController controller = new DashboardController(dashboardService, accessService);
         DashboardOverviewDto overview = new DashboardOverviewDto(
                 1, BigDecimal.ONE, 1, 1, BigDecimal.ONE, 1, null, null, 0, 0, BigDecimal.ONE
         );
@@ -41,17 +44,18 @@ class DashboardControllerTest {
         when(dashboardService.skillsTop()).thenReturn(skills);
         when(dashboardService.departments()).thenReturn(departments);
         when(dashboardService.readiness()).thenReturn(readiness);
-        when(dashboardService.development(DashboardGrain.MONTH)).thenReturn(development);
-        when(dashboardService.projectActivity(DashboardGrain.YEAR)).thenReturn(activity);
-        when(dashboardService.dynamics(employeeId)).thenReturn(dynamics);
+        when(dashboardService.development(DashboardGrain.MONTH, null, null)).thenReturn(development);
+        when(dashboardService.projectActivity(DashboardGrain.YEAR, null, null)).thenReturn(activity);
+        when(dashboardService.dynamics(employeeId, null, null)).thenReturn(dynamics);
 
         assertEquals(overview, controller.overview());
         assertEquals(skills, controller.skills());
         assertEquals(skills, controller.skillDeficits());
         assertEquals(departments, controller.departments());
         assertEquals(readiness, controller.readiness());
-        assertEquals(development, controller.development(DashboardGrain.MONTH));
-        assertEquals(activity, controller.projectActivity(DashboardGrain.YEAR));
-        assertEquals(dynamics, controller.dynamics(employeeId));
+        assertEquals(development, controller.development(DashboardGrain.MONTH, null, null));
+        assertEquals(activity, controller.projectActivity(DashboardGrain.YEAR, null, null));
+        assertEquals(dynamics, controller.dynamics(employeeId, null, null));
+        verify(accessService).requireSelfOrManager(employeeId);
     }
 }

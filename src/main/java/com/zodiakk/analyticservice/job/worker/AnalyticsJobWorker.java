@@ -1,9 +1,14 @@
 package com.zodiakk.analyticservice.job.worker;
 
+import java.util.stream.Collectors;
+import org.springframework.web.server.ResponseStatusException;
+
 import com.zodiakk.analyticservice.assessment.entity.CareerAssessment;
 import com.zodiakk.analyticservice.assessment.service.AssessmentEngine;
 import com.zodiakk.analyticservice.common.constants.KafkaEventConstants;
+import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
+import com.zodiakk.analyticservice.common.exception.TerminalIntegrationException;
 import com.zodiakk.analyticservice.assessment.repository.AssessmentSkillGapRepository;
 import com.zodiakk.analyticservice.integration.client.CareerClient;
 import com.zodiakk.analyticservice.integration.dto.AvailableTargetsDto;
@@ -24,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -64,7 +70,9 @@ public class AnalyticsJobWorker {
                 }
             } catch (InsufficientDataException ex) {
                 completionService.fail(job, KafkaEventConstants.ERROR_INSUFFICIENT_DATA, ex.getMessage());
-            } catch (org.springframework.web.server.ResponseStatusException ex) {
+            } catch (TerminalIntegrationException ex) {
+                completionService.fail(job, KafkaEventConstants.ERROR_INTEGRATION_DENIED, ex.getMessage());
+            } catch (ResponseStatusException ex) {
                 if (ex.getStatusCode().is4xxClientError()) {
                     completionService.fail(job, KafkaEventConstants.ERROR_INSUFFICIENT_DATA, ex.getReason());
                 } else {
@@ -81,6 +89,11 @@ public class AnalyticsJobWorker {
     private void runGenerateRecommendations(AnalyticsJob job) {
         RecommendationJobParameters parameters = jobService.read(job.getParameters(), RecommendationJobParameters.class);
         var recommendation = recommendationService.generateUnchecked(parameters.assessmentId());
+        if (recommendation.getStatus() != RecommendationStatus.COMPLETED
+                && recommendation.getStatus() != RecommendationStatus.FALLBACK) {
+            completionService.fail(job, recommendation.getErrorCode(), "Рекомендация не сформирована");
+            return;
+        }
         jobService.complete(job.getId(), recommendation.getId(), Map.of("assessmentId", parameters.assessmentId()));
     }
 
@@ -154,7 +167,7 @@ public class AnalyticsJobWorker {
                 .thenComparing(CareerOptionResult::totalScore, Comparator.nullsLast(Comparator.reverseOrder())));
         if (options.size() > limit) {
             options = new ArrayList<>(options.subList(0, limit));
-            var kept = options.stream().map(CareerOptionResult::assessmentId).collect(java.util.stream.Collectors.toSet());
+            var kept = options.stream().map(CareerOptionResult::assessmentId).collect(Collectors.toSet());
             assessed.removeIf(assessment -> !kept.contains(assessment.getId()));
         }
         String interpretation;
@@ -178,8 +191,8 @@ public class AnalyticsJobWorker {
             UUID targetPositionId,
             UUID targetGradeId,
             UUID assessmentId,
-            java.math.BigDecimal skillScore,
-            java.math.BigDecimal totalScore,
+            BigDecimal skillScore,
+            BigDecimal totalScore,
             boolean mandatoryRequirementsMet,
             long missingSkillsCount
     ) {

@@ -1,5 +1,7 @@
 package com.zodiakk.analyticservice.projection.entity;
 
+import jakarta.persistence.Id;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -19,7 +21,7 @@ import java.util.UUID;
 @SuperBuilder
 public class EmployeeAnalyticsProfile {
 
-    @jakarta.persistence.Id
+    @Id
     @Column(name = "employee_id", nullable = false, updatable = false)
     private UUID employeeId;
 

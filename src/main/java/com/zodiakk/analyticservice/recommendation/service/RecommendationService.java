@@ -1,5 +1,7 @@
 package com.zodiakk.analyticservice.recommendation.service;
 
+import java.util.function.Supplier;
+
 import com.zodiakk.analyticservice.assessment.entity.AssessmentSkillGap;
 import com.zodiakk.analyticservice.assessment.entity.CareerAssessment;
 import com.zodiakk.analyticservice.assessment.repository.AssessmentSkillGapRepository;
@@ -7,6 +9,7 @@ import com.zodiakk.analyticservice.assessment.repository.CareerAssessmentReposit
 import com.zodiakk.analyticservice.common.constants.KafkaEventConstants;
 import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.exception.AssessmentNotFoundException;
+import com.zodiakk.analyticservice.common.exception.ErrorMessages;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
 import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerExplanationRequest;
@@ -80,7 +83,7 @@ public class RecommendationService {
         if (!assessmentId.equals(recommendation.getAssessmentId())) {
             throw new AssessmentNotFoundException(recommendationId);
         }
-        recommendation.setContent(content);
+        recommendation.setContent(requireSummaryJson(content));
         return recommendation;
     }
 
@@ -91,57 +94,112 @@ public class RecommendationService {
     }
 
     private AiRecommendation generateUnchecked(CareerAssessment assessment) {
+        failStaleRunning(assessment.getId());
         AiRecommendation recommendation = recommendationRepository.save(AiRecommendation.builder()
                 .assessmentId(assessment.getId())
                 .status(RecommendationStatus.RUNNING)
                 .build());
 
-        CareerExplanationRequest explanationRequest = explanationRequest(assessment);
-        boolean usedFallback = false;
-        CareerExplanationResponse explanation;
         try {
-            explanation = intelligenceClient.explain(explanationRequest);
-            if (explanation == null || explanation.summary() == null || explanation.summary().isBlank()) {
+            CareerExplanationRequest explanationRequest = explanationRequest(assessment);
+            boolean usedFallback = false;
+            CareerExplanationResponse explanation;
+            try {
+                explanation = intelligenceClient.explain(explanationRequest);
+                if (explanation == null || explanation.summary() == null || explanation.summary().isBlank()) {
+                    explanation = recommendationFallback.explain(explanationRequest);
+                    usedFallback = true;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Intelligence explanation failed for assessment {}, using template fallback", assessment.getId(), ex);
                 explanation = recommendationFallback.explain(explanationRequest);
                 usedFallback = true;
             }
-        } catch (RuntimeException ex) {
-            log.warn("Intelligence explanation failed for assessment {}, using template fallback", assessment.getId(), ex);
-            explanation = recommendationFallback.explain(explanationRequest);
-            usedFallback = true;
-        }
 
-        DevelopmentRecommendationResponse development = null;
-        DevelopmentRecommendationRequest developmentRequest = developmentRequest(assessment);
-        if (developmentRequest != null) {
+            DevelopmentRecommendationResponse development = null;
+            DevelopmentRecommendationRequest developmentRequest = developmentRequest(assessment);
+            if (developmentRequest != null) {
+                try {
+                    development = intelligenceClient.recommend(developmentRequest);
+                } catch (RuntimeException ex) {
+                    log.warn("Intelligence recommendations failed for assessment {}", assessment.getId(), ex);
+                    development = null;
+                }
+                if (!hasRecommendationText(development)) {
+                    development = recommendationFallback.recommend(developmentRequest);
+                    usedFallback = true;
+                }
+            }
+
+            RecommendationStatus status = usedFallback
+                    || "FALLBACK".equalsIgnoreCase(explanation.status())
+                    || (explanation.modelIdentifier() != null && explanation.modelIdentifier().contains("fallback"))
+                    ? RecommendationStatus.FALLBACK
+                    : RecommendationStatus.COMPLETED;
+            recommendation.setStatus(status);
+            recommendation.setModelIdentifier(explanation.modelIdentifier());
+            recommendation.setPromptVersion(explanation.promptVersion() == null ? null : explanation.promptVersion().toString());
+            recommendation.setGeneratedAt(OffsetDateTime.now(ZoneOffset.UTC));
             try {
-                development = intelligenceClient.recommend(developmentRequest);
-            } catch (RuntimeException ex) {
-                log.warn("Intelligence recommendations failed for assessment {}", assessment.getId(), ex);
-                development = null;
+                recommendation.setContent(objectMapper.writeValueAsString(new StoredRecommendation(explanation, development)));
+            } catch (Exception ex) {
+                recommendation.setStatus(RecommendationStatus.FAILED);
+                recommendation.setErrorCode(KafkaEventConstants.ERROR_INVALID_EXPLANATION);
             }
-            if (!hasRecommendationText(development)) {
-                development = recommendationFallback.recommend(developmentRequest);
-                usedFallback = true;
+            return recommendationRepository.save(recommendation);
+        } catch (RuntimeException ex) {
+            markFailed(recommendation);
+            throw ex;
+        } finally {
+            if (recommendation.getStatus() == RecommendationStatus.RUNNING) {
+                markFailed(recommendation);
             }
         }
+    }
 
-        RecommendationStatus status = usedFallback
-                || "FALLBACK".equalsIgnoreCase(explanation.status())
-                || (explanation.modelIdentifier() != null && explanation.modelIdentifier().contains("fallback"))
-                ? RecommendationStatus.FALLBACK
-                : RecommendationStatus.COMPLETED;
-        recommendation.setStatus(status);
-        recommendation.setModelIdentifier(explanation.modelIdentifier());
-        recommendation.setPromptVersion(explanation.promptVersion() == null ? null : explanation.promptVersion().toString());
-        recommendation.setGeneratedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        try {
-            recommendation.setContent(objectMapper.writeValueAsString(new StoredRecommendation(explanation, development)));
-        } catch (Exception ex) {
-            recommendation.setStatus(RecommendationStatus.FAILED);
-            recommendation.setErrorCode(KafkaEventConstants.ERROR_INVALID_EXPLANATION);
+    private void failStaleRunning(UUID assessmentId) {
+        List<AiRecommendation> existing = recommendationRepository.findAllByAssessmentIdOrderByCreatedAtDesc(assessmentId);
+        if (existing == null) {
+            return;
         }
-        return recommendationRepository.save(recommendation);
+        existing.stream()
+                .filter(item -> item.getStatus() == RecommendationStatus.RUNNING)
+                .forEach(this::markFailed);
+    }
+
+    private void markFailed(AiRecommendation recommendation) {
+        recommendation.setStatus(RecommendationStatus.FAILED);
+        recommendation.setGeneratedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        recommendationRepository.save(recommendation);
+    }
+
+    private String requireSummaryJson(String content) {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException(ErrorMessages.INVALID_RECOMMENDATION_CONTENT);
+        }
+        try {
+            var node = objectMapper.readTree(content);
+            if (node == null || !node.isObject()) {
+                throw new IllegalArgumentException(ErrorMessages.INVALID_RECOMMENDATION_CONTENT);
+            }
+            var summary = node.get("summary");
+            if (summary == null || !summary.isString()) {
+                var nested = node.path("explanation").get("summary");
+                if (nested == null || !nested.isString()) {
+                    throw new IllegalArgumentException(ErrorMessages.INVALID_RECOMMENDATION_CONTENT);
+                }
+                summary = nested;
+            }
+            String text = summary.asString(null);
+            if (text == null || text.isBlank()) {
+                throw new IllegalArgumentException(ErrorMessages.INVALID_RECOMMENDATION_CONTENT);
+            }
+            return content;
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException(ErrorMessages.INVALID_RECOMMENDATION_CONTENT);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -304,7 +362,7 @@ public class RecommendationService {
                 .collect(Collectors.toMap(ReferenceLookupDto.Item::id, ReferenceLookupDto.Item::name, (left, right) -> left));
     }
 
-    private ReferenceLookupDto safeLookup(java.util.function.Supplier<ReferenceLookupDto> call) {
+    private ReferenceLookupDto safeLookup(Supplier<ReferenceLookupDto> call) {
         try {
             return call.get();
         } catch (RuntimeException ex) {

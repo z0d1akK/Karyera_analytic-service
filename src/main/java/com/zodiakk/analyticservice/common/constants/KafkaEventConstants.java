@@ -41,4 +41,6 @@ public final class KafkaEventConstants {
     public static final String ERROR_INSUFFICIENT_DATA = "INSUFFICIENT_DATA";
 
     public static final String ERROR_INVALID_EXPLANATION = "INVALID_EXPLANATION";
+
+    public static final String ERROR_INTEGRATION_DENIED = "INTEGRATION_DENIED";
 }

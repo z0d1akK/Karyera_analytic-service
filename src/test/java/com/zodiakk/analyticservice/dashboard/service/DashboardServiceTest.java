@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -97,7 +98,16 @@ class DashboardServiceTest {
         when(employeeClient.skills(any())).thenThrow(new IllegalStateException("catalog"));
         when(employeeClient.lookup(any())).thenThrow(new IllegalStateException("lookup"));
         assertNull(service.overview().topDeficitSkillName());
+        assertFalse(service.catalogLookupFailed());
         assertNull(service.departments().departments().getFirst().departmentId());
+        assertFalse(service.catalogLookupFailed());
+
+        org.mockito.Mockito.doReturn(null).when(employeeClient).skills(any());
+        org.mockito.Mockito.doReturn(null).when(employeeClient).lookup(any());
+        assertNull(service.overview().topDeficitSkillName());
+        assertFalse(service.catalogLookupFailed());
+        assertNull(service.departments().departments().getFirst().departmentId());
+        assertFalse(service.catalogLookupFailed());
     }
 
     @Test
@@ -145,6 +155,21 @@ class DashboardServiceTest {
         assertTrue(service.skills().deficits().isEmpty());
         assertTrue(service.readiness().buckets().isEmpty());
         assertTrue(service.departments().departments().isEmpty());
+    }
+
+    @Test
+    void skipsAssessmentsWithoutATotalScore() {
+        UUID employeeId = UUID.randomUUID();
+        CareerAssessment scored = assessment(employeeId, "0.80", DataQualityStatus.COMPLETE, true);
+        CareerAssessment pending = assessment(UUID.randomUUID(), "0.10", DataQualityStatus.PARTIAL, false);
+        pending.setTotalScore(null);
+        when(accessService.visibleEmployeeIds()).thenReturn(null);
+        when(assessmentRepository.findLatestFresh()).thenReturn(List.of(scored, pending));
+
+        var readiness = service.readiness();
+        assertEquals(1, readiness.buckets().size());
+        assertEquals("0.75-1.00", readiness.buckets().getFirst().label());
+        assertEquals(1, readiness.buckets().getFirst().employees());
     }
 
     private CareerAssessment assessment(UUID employeeId, String score, DataQualityStatus quality, boolean mandatory) {

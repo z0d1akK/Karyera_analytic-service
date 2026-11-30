@@ -12,14 +12,6 @@ public interface AssessmentSkillGapRepository extends JpaRepository<AssessmentSk
 
     List<AssessmentSkillGap> findAllByAssessmentId(UUID assessmentId);
 
-    List<AssessmentSkillGap> findAllByAssessmentIdAndRequirementMetFalse(UUID assessmentId);
-
-    Optional<AssessmentSkillGap> findByAssessmentIdAndSkillId(UUID assessmentId, UUID skillId);
-
-    boolean existsByAssessmentIdAndSkillId(UUID assessmentId, UUID skillId);
-
-    void deleteAllByAssessmentId(UUID assessmentId);
-
     long countByAssessmentIdAndRequirementMetFalse(UUID assessmentId);
 
     List<AssessmentSkillGap> findAllByAssessmentIdInAndRequirementMetFalse(Collection<UUID> assessmentIds);

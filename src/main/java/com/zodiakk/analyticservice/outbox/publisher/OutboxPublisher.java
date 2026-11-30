@@ -36,7 +36,7 @@ public class OutboxPublisher {
             if (properties.sendTimeoutSeconds() < 0) {
                 throw new IllegalStateException("app.outbox.send-timeout-seconds");
             }
-            kafkaTemplate.send(analyticsEventsTopic, event.getAggregateId().toString(), event.getPayload())
+            kafkaTemplate.send(analyticsEventsTopic, event.getId().toString(), event.getPayload())
                     .whenComplete((result, ex) -> complete(event, ex));
         } catch (RuntimeException ex) {
             complete(event, ex);

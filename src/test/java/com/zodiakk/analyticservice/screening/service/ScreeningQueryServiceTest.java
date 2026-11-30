@@ -5,6 +5,7 @@ import com.zodiakk.analyticservice.common.exception.ScreeningNotFoundException;
 import com.zodiakk.analyticservice.job.entity.AnalyticsJob;
 import com.zodiakk.analyticservice.job.repository.AnalyticsJobRepository;
 import com.zodiakk.analyticservice.job.service.AnalyticsJobService;
+import com.zodiakk.analyticservice.screening.entity.ScreeningResult;
 import com.zodiakk.analyticservice.screening.entity.TalentScreening;
 import com.zodiakk.analyticservice.screening.repository.ScreeningResultRepository;
 import com.zodiakk.analyticservice.screening.repository.TalentScreeningRepository;
@@ -21,6 +22,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,7 +55,6 @@ class ScreeningQueryServiceTest {
         assertThrows(ScreeningNotFoundException.class, () -> service.results(screeningId, 0, 10));
         assertThrows(ScreeningNotFoundException.class, () -> service.result(screeningId, UUID.randomUUID()));
 
-        when(accessService.isHr()).thenReturn(true);
         when(screeningRepository.findAllByJobId(jobId)).thenReturn(List.of());
         assertThrows(JobNotFoundException.class, () -> service.byJob(jobId));
 
@@ -91,5 +92,100 @@ class ScreeningQueryServiceTest {
                 ));
         when(screeningRepository.findAllByJobId(jobId)).thenReturn(List.of(screening));
         assertEquals(jobId, service.internalByJob(jobId).jobId());
+    }
+
+    @Test
+    void rejectsAForeignScreeningResult() {
+        UUID screeningId = UUID.randomUUID();
+        UUID employeeId = UUID.randomUUID();
+        when(screeningRepository.findById(screeningId)).thenReturn(Optional.of(TalentScreening.builder().id(screeningId).build()));
+        when(resultRepository.findByScreeningIdAndEmployeeId(screeningId, employeeId))
+                .thenReturn(Optional.of(ScreeningResult.builder().employeeId(employeeId).build()));
+        doThrow(new org.springframework.security.access.AccessDeniedException("Нет доступа"))
+                .when(accessService).requireSelfOrManager(employeeId);
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.result(screeningId, employeeId));
+    }
+
+    @Test
+    void allowsAnEmployeeToReadOwnScreeningResult() {
+        UUID screeningId = UUID.randomUUID();
+        UUID employeeId = UUID.randomUUID();
+        when(screeningRepository.findById(screeningId)).thenReturn(Optional.of(TalentScreening.builder().id(screeningId).build()));
+        when(resultRepository.findByScreeningIdAndEmployeeId(screeningId, employeeId))
+                .thenReturn(Optional.of(ScreeningResult.builder().employeeId(employeeId).build()));
+
+        assertEquals(employeeId, service.result(screeningId, employeeId).getEmployeeId());
+        org.mockito.Mockito.verify(accessService).requireSelfOrManager(employeeId);
+        org.mockito.Mockito.verify(accessService, org.mockito.Mockito.never()).visibleEmployeeIds();
+    }
+
+    @Test
+    void managerReadsOnlySubordinateRowsOfAReserveScreening() {
+        UUID screeningId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        UUID own = UUID.randomUUID();
+        UUID foreign = UUID.randomUUID();
+        TalentScreening screening = TalentScreening.builder()
+                .id(screeningId)
+                .jobId(jobId)
+                .reserveId(UUID.randomUUID())
+                .status(com.zodiakk.analyticservice.common.enums.ScreeningStatus.COMPLETED)
+                .candidateCount(2)
+                .evaluatedCount(2)
+                .failedCount(0)
+                .build();
+        when(screeningRepository.findById(screeningId)).thenReturn(Optional.of(screening));
+        when(screeningRepository.findAllByJobId(jobId)).thenReturn(List.of(screening));
+        when(accessService.isHrOrAdmin()).thenReturn(false);
+        when(accessService.isManager()).thenReturn(true);
+        when(accessService.visibleEmployeeIds()).thenReturn(List.of(own));
+        when(resultRepository.findAllByScreeningIdOrderByRankAsc(screeningId)).thenReturn(List.of(
+                ScreeningResult.builder().employeeId(foreign).build(),
+                ScreeningResult.builder().employeeId(own).build()
+        ));
+
+        assertEquals(List.of(own), service.results(screeningId, 0, 10).getContent().stream()
+                .map(com.zodiakk.analyticservice.screening.dto.response.ScreeningResultResponseDto::getEmployeeId)
+                .toList());
+        assertEquals(List.of(own), service.byJob(jobId).getResults().stream()
+                .map(com.zodiakk.analyticservice.screening.dto.response.ScreeningResultResponseDto::getEmployeeId)
+                .toList());
+    }
+
+    @Test
+    void managerCannotReadScoresForAScreeningWithoutAReserve() {
+        UUID screeningId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        TalentScreening screening = TalentScreening.builder().id(screeningId).jobId(jobId).build();
+        when(screeningRepository.findById(screeningId)).thenReturn(Optional.of(screening));
+        when(screeningRepository.findAllByJobId(jobId)).thenReturn(List.of(screening));
+        when(accessService.isHrOrAdmin()).thenReturn(false);
+        doThrow(new org.springframework.security.access.AccessDeniedException("Недостаточно прав"))
+                .when(accessService).requireHrOrAdmin();
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.results(screeningId, 0, 10));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () -> service.byJob(jobId));
+    }
+
+    @Test
+    void adminCanReadScreeningResultsWithoutAManagerRole() {
+        UUID jobId = UUID.randomUUID();
+        UUID screeningId = UUID.randomUUID();
+        TalentScreening screening = TalentScreening.builder()
+                .id(screeningId)
+                .jobId(jobId)
+                .status(com.zodiakk.analyticservice.common.enums.ScreeningStatus.COMPLETED)
+                .candidateCount(0)
+                .evaluatedCount(0)
+                .failedCount(0)
+                .build();
+        when(screeningRepository.findAllByJobId(jobId)).thenReturn(List.of(screening));
+        when(accessService.isHrOrAdmin()).thenReturn(true);
+        when(resultRepository.findAllByScreeningIdOrderByRankAsc(screeningId)).thenReturn(List.of());
+
+        assertEquals(screeningId, service.byJob(jobId).getId());
     }
 }

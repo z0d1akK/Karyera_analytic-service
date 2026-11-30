@@ -13,6 +13,8 @@ public class ErrorMessages {
 
     public static final String INVALID_REQUEST_BODY = "Некорректное тело запроса";
 
+    public static final String INVALID_RECOMMENDATION_CONTENT = "Содержание рекомендации должно быть JSON-объектом со строковым полем summary";
+
     public static final String INVALID_PARAMETER = "Некорректное значение параметра: %s";
 
     public static final String MISSING_PARAMETER = "Обязательный параметр отсутствует: %s";

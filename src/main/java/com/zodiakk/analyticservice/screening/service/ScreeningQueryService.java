@@ -58,6 +58,7 @@ public class ScreeningQueryService {
     public Page<ScreeningResultResponseDto> results(UUID screeningId, int page, int size) {
         TalentScreening screening = screeningRepository.findById(screeningId)
                 .orElseThrow(() -> new ScreeningNotFoundException(screeningId));
+        requireReadableScreening(screening);
         List<ScreeningResultResponseDto> visible = visibleResults(screening.getId());
         int from = Math.min(page * size, visible.size());
         int to = Math.min(from + size, visible.size());
@@ -65,25 +66,25 @@ public class ScreeningQueryService {
     }
 
     public ScreeningResultResponseDto result(UUID screeningId, UUID employeeId) {
-        screeningRepository.findById(screeningId).orElseThrow(() -> new ScreeningNotFoundException(screeningId));
+        TalentScreening screening = screeningRepository.findById(screeningId)
+                .orElseThrow(() -> new ScreeningNotFoundException(screeningId));
         ScreeningResult result = resultRepository.findByScreeningIdAndEmployeeId(screeningId, employeeId)
                 .orElseThrow(() -> new ScreeningNotFoundException(screeningId));
         accessService.requireSelfOrManager(employeeId);
-
-        if (!accessService.isHrOrAdmin() && !accessService.canSeeEmployee(employeeId, accessService.visibleEmployeeIds())) {
-            throw new org.springframework.security.access.AccessDeniedException("Нет доступа к результату скрининга");
+        if (!accessService.isHrOrAdmin()
+                && accessService.isManager()
+                && screening.getReserveId() == null
+                && !accessService.currentEmployeeId().equals(employeeId)) {
+            accessService.requireHrOrAdmin();
         }
-
         return toResult(result);
     }
 
     public TalentScreeningResponseDto byJob(UUID jobId) {
-        if (!accessService.isHr() && !accessService.isManager()) {
-            throw new org.springframework.security.access.AccessDeniedException("Нет доступа к скринингу");
-        }
         TalentScreening screening = screeningRepository.findAllByJobId(jobId).stream()
                 .findFirst()
                 .orElseThrow(() -> new JobNotFoundException(jobId));
+        requireReadableScreening(screening);
         return toDto(screening, visibleResults(screening.getId()));
     }
 
@@ -116,6 +117,16 @@ public class ScreeningQueryService {
                 screening == null ? job.getCompletedAt() : screening.getCompletedAt(),
                 results
         );
+    }
+
+    private void requireReadableScreening(TalentScreening screening) {
+        if (accessService.isHrOrAdmin()) {
+            return;
+        }
+        if (screening.getReserveId() != null && accessService.isManager()) {
+            return;
+        }
+        accessService.requireHrOrAdmin();
     }
 
     private List<ScreeningResultResponseDto> visibleResults(UUID screeningId) {

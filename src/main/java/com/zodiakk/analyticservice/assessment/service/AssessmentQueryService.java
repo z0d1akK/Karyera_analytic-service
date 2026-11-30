@@ -1,5 +1,6 @@
 package com.zodiakk.analyticservice.assessment.service;
 
+import com.zodiakk.analyticservice.assessment.dto.response.AssessmentComponentResponseDto;
 import com.zodiakk.analyticservice.assessment.dto.response.AssessmentSkillGapResponseDto;
 import com.zodiakk.analyticservice.assessment.dto.response.CareerAssessmentResponseDto;
 import com.zodiakk.analyticservice.assessment.entity.AssessmentComponent;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -50,6 +52,22 @@ public class AssessmentQueryService {
         return assessmentRepository.findAllByEmployeeIdOrderByCalculatedAtDesc(employeeId).stream()
                 .map(this::toDto)
                 .toList();
+    }
+
+    public CareerAssessment assessmentOwnedBy(UUID assessmentId, UUID employeeId) {
+        CareerAssessment assessment = required(assessmentId);
+        if (!employeeId.equals(assessment.getEmployeeId())) {
+            throw new AssessmentNotFoundException(assessmentId);
+        }
+        return assessment;
+    }
+
+    public Optional<CareerAssessment> latestForTarget(UUID employeeId, UUID targetPositionId, UUID targetGradeId) {
+        return assessmentRepository.findFirstByEmployeeIdAndTargetPositionIdAndTargetGradeIdOrderByCalculatedAtDesc(
+                employeeId,
+                targetPositionId,
+                targetGradeId
+        );
     }
 
     public List<AssessmentSkillGapResponseDto> skillGaps(UUID assessmentId) {
@@ -87,7 +105,7 @@ public class AssessmentQueryService {
                 .calculatedAt(assessment.getCalculatedAt())
                 .skillGaps(gaps.stream().map(this::toGap).toList())
                 .components(components.stream().map(component -> {
-                    var dto = new com.zodiakk.analyticservice.assessment.dto.response.AssessmentComponentResponseDto();
+                    var dto = new AssessmentComponentResponseDto();
                     dto.setId(component.getId());
                     dto.setAssessmentId(component.getAssessmentId());
                     dto.setComponentCode(component.getComponentCode());

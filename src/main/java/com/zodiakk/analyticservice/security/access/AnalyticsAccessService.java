@@ -50,9 +50,13 @@ public class AnalyticsAccessService {
     }
 
     public void requireDashboardAccess() {
-        if (!isHr() && !isAdmin() && !isManager()) {
+        if (!canViewDashboard()) {
             throw new AccessDeniedException("Недостаточно прав для просмотра аналитики");
         }
+    }
+
+    public boolean canViewDashboard() {
+        return isHr() || isAdmin() || isManager();
     }
 
     public UUID currentEmployeeId() {

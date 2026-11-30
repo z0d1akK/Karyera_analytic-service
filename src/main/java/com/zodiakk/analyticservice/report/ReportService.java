@@ -1,5 +1,8 @@
 package com.zodiakk.analyticservice.report;
 
+import java.util.function.Supplier;
+import org.springframework.security.access.AccessDeniedException;
+
 import com.zodiakk.analyticservice.assessment.dto.response.AssessmentSkillGapResponseDto;
 import com.zodiakk.analyticservice.assessment.dto.response.CareerAssessmentResponseDto;
 import com.zodiakk.analyticservice.assessment.service.AssessmentQueryService;
@@ -148,6 +151,9 @@ public class ReportService {
             LocalDate periodFrom,
             LocalDate periodTo
     ) {
+        if (employeeId != null && (type == AnalyticsReportType.TALENT_RESERVE || type == AnalyticsReportType.WORKFORCE_POTENTIAL)) {
+            accessService.requireSelfOrManager(employeeId);
+        }
         return switch (type) {
             case EMPLOYEE_PROFILE -> profile(employeeId);
             case POSITION_FIT -> positionFit(assessmentId);
@@ -238,7 +244,7 @@ public class ReportService {
 
     private ReportDocument reserve(UUID reserveId, UUID jobId) {
         if (!accessService.isHr() && !accessService.isManager()) {
-            throw new org.springframework.security.access.AccessDeniedException("Нет доступа к отчёту о резерве");
+            throw new AccessDeniedException("Нет доступа к отчёту о резерве");
         }
         UUID resolvedJob = jobId;
         String reserveName = "Кадровый резерв";
@@ -514,7 +520,7 @@ public class ReportService {
         );
     }
 
-    private <T> T withZone(Integer zoneOffsetMinutes, java.util.function.Supplier<T> action) {
+    private <T> T withZone(Integer zoneOffsetMinutes, Supplier<T> action) {
         reportZone.set(resolveOffset(zoneOffsetMinutes));
         try {
             return action.get();

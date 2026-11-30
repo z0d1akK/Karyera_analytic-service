@@ -1,5 +1,7 @@
 package com.zodiakk.analyticservice.assessment.service;
 
+import org.springframework.dao.DataIntegrityViolationException;
+
 import com.zodiakk.analyticservice.assessment.calculation.AssessmentCalculator;
 import com.zodiakk.analyticservice.assessment.calculation.AssessmentScore;
 import com.zodiakk.analyticservice.assessment.calculation.DateInterval;
@@ -109,7 +111,7 @@ public class AssessmentEngine {
                     mode,
                     statistics
             );
-        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+        } catch (DataIntegrityViolationException ex) {
             List<CareerAssessment> created = assessmentRepository.findAllByJobId(job.getId());
             if (!created.isEmpty()) {
                 return created.getFirst();
@@ -207,11 +209,7 @@ public class AssessmentEngine {
     }
 
     public TaskStatisticsDto loadTaskStatistics(UUID employeeId) {
-        try {
-            return projectClient.taskStatistics(employeeId, null, null);
-        } catch (RuntimeException ex) {
-            return null;
-        }
+        return IntegrationCalls.missingAsNull(() -> projectClient.taskStatistics(employeeId, null, null));
     }
 
     public RequirementDto loadRequirement(UUID positionId, UUID gradeId, UUID requirementId) {
@@ -325,16 +323,16 @@ public class AssessmentEngine {
         BigDecimal appliedProject = projectScore;
         switch (mode) {
             case SKILLS -> {
-                skillWeight = java.math.BigDecimal.ONE;
-                experienceWeight = java.math.BigDecimal.ZERO;
-                projectWeight = java.math.BigDecimal.ZERO;
+                skillWeight = BigDecimal.ONE;
+                experienceWeight = BigDecimal.ZERO;
+                projectWeight = BigDecimal.ZERO;
                 appliedExperience = null;
                 appliedProject = null;
             }
             case SKILLS_AND_EXPERIENCE -> {
-                skillWeight = new java.math.BigDecimal("0.70");
-                experienceWeight = new java.math.BigDecimal("0.30");
-                projectWeight = java.math.BigDecimal.ZERO;
+                skillWeight = new BigDecimal("0.70");
+                experienceWeight = new BigDecimal("0.30");
+                projectWeight = BigDecimal.ZERO;
                 appliedProject = null;
             }
             default -> {

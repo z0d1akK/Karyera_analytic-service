@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -35,7 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -143,6 +146,7 @@ class ScreeningProcessorTest {
                 .eligibilityStatus(ScreeningEligibilityStatus.ASSESSMENT_FAILED)
                 .build();
         when(screeningRepository.findById(screening.getId())).thenReturn(Optional.of(screening));
+        ReflectionTestUtils.setField(processor, "self", processor);
         when(resultRepository.findAllByScreeningIdOrderByRankAsc(screening.getId()))
                 .thenReturn(List.of(scored, gap, failedResult));
         when(employeeClient.careerProfiles(any())).thenReturn(new CareerProfileLookupDto(List.of(
@@ -187,5 +191,35 @@ class ScreeningProcessorTest {
                 new com.zodiakk.analyticservice.config.MethodologyProperties("1.0", null, null, null), self
         );
         assertThrows(InsufficientDataException.class, () -> processor.process(job));
+    }
+
+    @Test
+    void finishSwallowsExplanationSaveFailureAfterCompletion() {
+        UUID screeningId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        AnalyticsJob job = AnalyticsJob.builder().id(jobId).build();
+        TalentScreening screening = TalentScreening.builder()
+                .id(screeningId)
+                .reserveId(UUID.randomUUID())
+                .candidateCount(0)
+                .status(ScreeningStatus.RUNNING)
+                .build();
+        ScreeningProcessor processor = new ScreeningProcessor(
+                assessmentEngine, careerClient, screeningRepository, resultRepository, jobService,
+                outboxEventService, intelligenceClient, employeeClient,
+                new com.zodiakk.analyticservice.config.MethodologyProperties("1.0", null, null, null), self
+        );
+        ScreeningProcessor spy = spy(processor);
+        ReflectionTestUtils.setField(processor, "self", spy);
+        when(screeningRepository.findById(screeningId)).thenReturn(Optional.of(screening));
+        when(resultRepository.findAllByScreeningIdOrderByRankAsc(screeningId)).thenReturn(List.of());
+        doThrow(new RuntimeException("optimistic lock")).when(spy)
+                .updateExplanationText(eq(screeningId), any());
+
+        processor.finish(job, screening);
+
+        assertEquals(ScreeningStatus.COMPLETED, screening.getStatus());
+        verify(jobService).complete(eq(jobId), eq(screeningId), any());
+        verify(jobService, never()).retry(any(), any());
     }
 }

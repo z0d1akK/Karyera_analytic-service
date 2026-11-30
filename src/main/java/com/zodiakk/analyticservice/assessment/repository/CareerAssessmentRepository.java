@@ -14,6 +14,12 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
 
     List<CareerAssessment> findAllByEmployeeIdOrderByCalculatedAtDesc(UUID employeeId);
 
+    Optional<CareerAssessment> findFirstByEmployeeIdAndTargetPositionIdAndTargetGradeIdOrderByCalculatedAtDesc(
+            UUID employeeId,
+            UUID targetPositionId,
+            UUID targetGradeId
+    );
+
     List<CareerAssessment> findAllByJobId(UUID jobId);
 
     @Modifying(clearAutomatically = true)
@@ -39,7 +45,7 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
     );
 
     @Query(value = """
-            SELECT a.*
+            SELECT DISTINCT ON (a.employee_id) a.*
             FROM career_assessments a
             WHERE a.is_stale = false
               AND NOT EXISTS (
@@ -47,22 +53,12 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
                   WHERE child_job.id = a.job_id
                     AND child_job.parameters @> CAST('{"child":true}' AS jsonb)
               )
-              AND a.calculated_at = (
-                  SELECT MAX(other.calculated_at)
-                  FROM career_assessments other
-                  WHERE other.employee_id = a.employee_id
-                    AND other.is_stale = false
-                    AND NOT EXISTS (
-                        SELECT 1 FROM analytics_jobs other_child
-                        WHERE other_child.id = other.job_id
-                          AND other_child.parameters @> CAST('{"child":true}' AS jsonb)
-                    )
-              )
+            ORDER BY a.employee_id, a.calculated_at DESC, a.id DESC
             """, nativeQuery = true)
     List<CareerAssessment> findLatestFresh();
 
     @Query(value = """
-            SELECT a.*
+            SELECT DISTINCT ON (a.employee_id) a.*
             FROM career_assessments a
             WHERE a.is_stale = false
               AND a.employee_id IN (:employeeIds)
@@ -71,17 +67,7 @@ public interface CareerAssessmentRepository extends JpaRepository<CareerAssessme
                   WHERE child_job.id = a.job_id
                     AND child_job.parameters @> CAST('{"child":true}' AS jsonb)
               )
-              AND a.calculated_at = (
-                  SELECT MAX(other.calculated_at)
-                  FROM career_assessments other
-                  WHERE other.employee_id = a.employee_id
-                    AND other.is_stale = false
-                    AND NOT EXISTS (
-                        SELECT 1 FROM analytics_jobs other_child
-                        WHERE other_child.id = other.job_id
-                          AND other_child.parameters @> CAST('{"child":true}' AS jsonb)
-                    )
-              )
+            ORDER BY a.employee_id, a.calculated_at DESC, a.id DESC
             """, nativeQuery = true)
     List<CareerAssessment> findLatestFreshByEmployeeIdIn(@Param("employeeIds") List<UUID> employeeIds);
 

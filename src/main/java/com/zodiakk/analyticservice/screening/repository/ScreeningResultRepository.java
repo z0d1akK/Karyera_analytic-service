@@ -14,8 +14,6 @@ public interface ScreeningResultRepository extends JpaRepository<ScreeningResult
 
     Optional<ScreeningResult> findByScreeningIdAndEmployeeId(UUID screeningId, UUID employeeId);
 
-    boolean existsByScreeningIdAndEmployeeId(UUID screeningId, UUID employeeId);
-
     long countByScreeningId(UUID screeningId);
 
 }

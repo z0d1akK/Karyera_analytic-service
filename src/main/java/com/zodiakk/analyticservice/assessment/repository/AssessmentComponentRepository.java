@@ -11,11 +11,4 @@ import java.util.*;
 public interface AssessmentComponentRepository extends JpaRepository<AssessmentComponent, UUID> {
 
     List<AssessmentComponent> findAllByAssessmentId(UUID assessmentId);
-
-    Optional<AssessmentComponent> findByAssessmentIdAndComponentCode(UUID assessmentId, String componentCode);
-
-    boolean existsByAssessmentIdAndComponentCode(UUID assessmentId, String componentCode);
-
-    void deleteAllByAssessmentId(UUID assessmentId);
-
 }

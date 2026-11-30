@@ -1,5 +1,9 @@
 package com.zodiakk.analyticservice.job.service;
 
+import java.util.Objects;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.security.access.AccessDeniedException;
+
 import com.zodiakk.analyticservice.common.enums.AnalyticsJobStatus;
 import com.zodiakk.analyticservice.common.enums.AnalyticsJobType;
 import com.zodiakk.analyticservice.common.exception.JobNotFoundException;
@@ -9,6 +13,7 @@ import com.zodiakk.analyticservice.job.repository.AnalyticsJobRepository;
 import com.zodiakk.analyticservice.security.access.AnalyticsAccessService;
 import com.zodiakk.analyticservice.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -40,7 +45,7 @@ public class AnalyticsJobService {
             AnalyticsJob existing = jobRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
 
             if (existing != null) {
-                return existing;
+                return reuseOwnedJob(existing, requestedBy, type, parameters);
             }
         }
 
@@ -55,7 +60,36 @@ public class AnalyticsJobService {
                 .nextAttemptAt(OffsetDateTime.now(ZoneOffset.UTC))
                 .build();
 
-        return jobRepository.save(job);
+        try {
+            return jobRepository.save(job);
+        } catch (DataIntegrityViolationException ex) {
+            if (idempotencyKey == null || idempotencyKey.isBlank()) {
+                throw ex;
+            }
+            AnalyticsJob raced = jobRepository.findByIdempotencyKey(idempotencyKey).orElseThrow(() -> ex);
+            return reuseOwnedJob(raced, requestedBy, type, parameters);
+        }
+    }
+
+    private AnalyticsJob reuseOwnedJob(AnalyticsJob existing, UUID requestedBy, AnalyticsJobType type, Object parameters) {
+        if (!Objects.equals(existing.getRequestedBy(), requestedBy)
+                || existing.getJobType() != type
+                || !sameParameters(existing.getParameters(), parameters)) {
+            throw new AccessDeniedException(
+                    "Ключ идемпотентности уже использован другим запросом"
+            );
+        }
+        return existing;
+    }
+
+    private boolean sameParameters(String stored, Object incoming) {
+        try {
+            JsonNode left = objectMapper.readTree(stored == null ? "null" : stored);
+            JsonNode right = objectMapper.valueToTree(incoming);
+            return left.equals(right);
+        } catch (RuntimeException ex) {
+            return Objects.equals(stored, write(incoming));
+        }
     }
 
     @Transactional
@@ -77,7 +111,7 @@ public class AnalyticsJobService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(cacheNames = "dashboards", allEntries = true)
+    @CacheEvict(cacheNames = "dashboards", allEntries = true)
     public void complete(UUID jobId, UUID resultId, Object result) {
         AnalyticsJob job = jobRepository.findByIdForUpdate(jobId).orElseThrow(() -> new JobNotFoundException(jobId));
         job.setStatus(AnalyticsJobStatus.COMPLETED);
@@ -135,7 +169,7 @@ public class AnalyticsJobService {
             return job;
         }
 
-        throw new org.springframework.security.access.AccessDeniedException("Нет доступа к заданию");
+        throw new AccessDeniedException("Нет доступа к заданию");
     }
 
     public <T> T read(String json, Class<T> type) {

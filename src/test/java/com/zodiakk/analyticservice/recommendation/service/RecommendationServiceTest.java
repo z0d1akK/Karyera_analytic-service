@@ -7,6 +7,7 @@ import com.zodiakk.analyticservice.assessment.repository.CareerAssessmentReposit
 import com.zodiakk.analyticservice.common.enums.DataQualityStatus;
 import com.zodiakk.analyticservice.common.enums.RecommendationStatus;
 import com.zodiakk.analyticservice.common.exception.AssessmentNotFoundException;
+import com.zodiakk.analyticservice.common.exception.ErrorMessages;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
 import com.zodiakk.analyticservice.integration.client.RateLimitedIntelligence;
 import com.zodiakk.analyticservice.integration.dto.CareerExplanationResponse;
@@ -128,6 +129,71 @@ class RecommendationServiceTest {
         ));
         assertNull(service.interpretCareerOptions(assessment.getEmployeeId(), "Dev", "Middle", List.of()));
         assertThrows(AssessmentNotFoundException.class, () -> service.generate(UUID.randomUUID()));
+    }
+
+    @Test
+    void marksLeftoverRunningRecommendationsFailedAndRejectsGarbageUpdates() {
+        CareerAssessment assessment = assessment();
+        UUID leftoverId = UUID.randomUUID();
+        AiRecommendation leftover = AiRecommendation.builder()
+                .id(leftoverId)
+                .assessmentId(assessment.getId())
+                .status(RecommendationStatus.RUNNING)
+                .build();
+        when(assessmentRepository.findById(assessment.getId())).thenReturn(Optional.of(assessment));
+        when(recommendationRepository.findAllByAssessmentIdOrderByCreatedAtDesc(assessment.getId()))
+                .thenReturn(List.of(leftover));
+        when(recommendationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(skillGapRepository.findAllByAssessmentId(assessment.getId())).thenReturn(List.of());
+        when(intelligenceClient.explain(any())).thenThrow(new IllegalStateException("worker crashed after RUNNING"));
+
+        AiRecommendation generated = service.generateUnchecked(assessment.getId());
+        assertEquals(RecommendationStatus.FALLBACK, generated.getStatus());
+        assertEquals(RecommendationStatus.FAILED, leftover.getStatus());
+
+        UUID recommendationId = UUID.randomUUID();
+        AiRecommendation stored = AiRecommendation.builder()
+                .id(recommendationId)
+                .assessmentId(assessment.getId())
+                .status(RecommendationStatus.COMPLETED)
+                .content("{\"summary\":\"old\"}")
+                .build();
+        when(recommendationRepository.findById(recommendationId)).thenReturn(Optional.of(stored));
+
+        AiRecommendation updated = service.updateContent(
+                assessment.getId(),
+                recommendationId,
+                "{\"summary\":\"Обновлённый текст\"}"
+        );
+        assertEquals("{\"summary\":\"Обновлённый текст\"}", updated.getContent());
+
+        IllegalArgumentException missing = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.updateContent(assessment.getId(), recommendationId, "{\"foo\":1}")
+        );
+        assertEquals(ErrorMessages.INVALID_RECOMMENDATION_CONTENT, missing.getMessage());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.updateContent(assessment.getId(), recommendationId, "not-json")
+        );
+    }
+
+    @Test
+    void marksGeneratedRecommendationFailedWhenWorkCrashes() {
+        CareerAssessment assessment = assessment();
+        when(assessmentRepository.findById(assessment.getId())).thenReturn(Optional.of(assessment));
+        when(recommendationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(skillGapRepository.findAllByAssessmentId(assessment.getId())).thenThrow(new IllegalStateException("crash"));
+
+        IllegalStateException error = assertThrows(
+                IllegalStateException.class,
+                () -> service.generateUnchecked(assessment.getId())
+        );
+        assertEquals("crash", error.getMessage());
+        org.mockito.ArgumentCaptor<AiRecommendation> captor =
+                org.mockito.ArgumentCaptor.forClass(AiRecommendation.class);
+        org.mockito.Mockito.verify(recommendationRepository, org.mockito.Mockito.atLeast(2)).save(captor.capture());
+        assertEquals(RecommendationStatus.FAILED, captor.getValue().getStatus());
     }
 
     private CareerAssessment assessment() {

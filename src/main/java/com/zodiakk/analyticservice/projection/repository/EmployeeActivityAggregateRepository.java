@@ -11,25 +11,11 @@ import java.util.*;
 @Repository
 public interface EmployeeActivityAggregateRepository extends JpaRepository<EmployeeActivityAggregate, UUID> {
 
-    List<EmployeeActivityAggregate> findAllByEmployeeIdAndPeriodStartBetween(
-            UUID employeeId,
-            LocalDate from,
-            LocalDate to
-    );
-
-    List<EmployeeActivityAggregate> findAllByProjectIdAndPeriodStartBetween(
-            UUID projectId,
-            LocalDate from,
-            LocalDate to
-    );
-
     Optional<EmployeeActivityAggregate> findByEmployeeIdAndProjectIdAndPeriodStart(
             UUID employeeId,
             UUID projectId,
             LocalDate periodStart
     );
-
-    boolean existsByEmployeeIdAndProjectIdAndPeriodStart(UUID employeeId, UUID projectId, LocalDate periodStart);
 
     List<EmployeeActivityAggregate> findAllByProjectId(UUID projectId);
 

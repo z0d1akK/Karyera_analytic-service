@@ -72,4 +72,32 @@ class AssessmentQueryServiceTest {
                 .thenReturn(List.of(assessment));
         assertEquals(1, service.history(assessment.getEmployeeId()).size());
     }
+
+    @Test
+    void foreignAssessmentIsNotFoundForAnotherEmployee() {
+        UUID assessmentId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        CareerAssessment assessment = CareerAssessment.builder()
+                .id(assessmentId)
+                .employeeId(ownerId)
+                .build();
+        when(assessmentRepository.findById(assessmentId)).thenReturn(Optional.of(assessment));
+
+        assertThrows(AssessmentNotFoundException.class,
+                () -> service.assessmentOwnedBy(assessmentId, UUID.randomUUID()));
+        assertEquals(assessmentId, service.assessmentOwnedBy(assessmentId, ownerId).getId());
+    }
+
+    @Test
+    void latestForTargetUsesTheMatchingAssessment() {
+        UUID employeeId = UUID.randomUUID();
+        UUID positionId = UUID.randomUUID();
+        UUID gradeId = UUID.randomUUID();
+        CareerAssessment assessment = CareerAssessment.builder().id(UUID.randomUUID()).employeeId(employeeId).build();
+        when(assessmentRepository.findFirstByEmployeeIdAndTargetPositionIdAndTargetGradeIdOrderByCalculatedAtDesc(
+                employeeId, positionId, gradeId
+        )).thenReturn(Optional.of(assessment));
+
+        assertEquals(assessment.getId(), service.latestForTarget(employeeId, positionId, gradeId).orElseThrow().getId());
+    }
 }

@@ -20,6 +20,8 @@ import com.zodiakk.analyticservice.projection.entity.EmployeeActivityAggregate;
 import com.zodiakk.analyticservice.projection.repository.EmployeeActivityAggregateRepository;
 import com.zodiakk.analyticservice.security.access.AnalyticsAccessService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,8 +57,39 @@ public class DashboardService {
 
     private final EmployeeClient employeeClient;
 
-    @Cacheable(cacheNames = "dashboards", key = "'overview-v2:' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    private final ThreadLocal<Boolean> catalogLookupFailed = ThreadLocal.withInitial(() -> false);
+
+    private ObjectProvider<DashboardService> self;
+
+    @Autowired
+    void setSelf(ObjectProvider<DashboardService> self) {
+        this.self = self;
+    }
+
+    public boolean catalogLookupFailed() {
+        return Boolean.TRUE.equals(catalogLookupFailed.get());
+    }
+
     public DashboardOverviewDto overview() {
+        catalogLookupFailed.set(false);
+        try {
+            DashboardService proxy = cacheProxy();
+            return proxy == null ? buildOverview() : proxy.cachedOverview();
+        } finally {
+            catalogLookupFailed.remove();
+        }
+    }
+
+    @Cacheable(
+            cacheNames = "dashboards",
+            key = "'overview-v2:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            unless = "#root.target.catalogLookupFailed()"
+    )
+    public DashboardOverviewDto cachedOverview() {
+        return buildOverview();
+    }
+
+    private DashboardOverviewDto buildOverview() {
         List<CareerAssessment> latest = visibleLatest();
         BigDecimal average = latest.isEmpty()
                 ? BigDecimal.ZERO.setScale(6, RoundingMode.HALF_UP)
@@ -96,13 +129,49 @@ public class DashboardService {
         );
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'skills:' + T(java.util.Objects).hash(#root.target.scopeKey())")
     public SkillDeficitDashboardDto skills() {
+        catalogLookupFailed.set(false);
+        try {
+            DashboardService proxy = cacheProxy();
+            return proxy == null ? buildSkills() : proxy.cachedSkills();
+        } finally {
+            catalogLookupFailed.remove();
+        }
+    }
+
+    @Cacheable(
+            cacheNames = "dashboards",
+            key = "'skills:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            unless = "#root.target.catalogLookupFailed()"
+    )
+    public SkillDeficitDashboardDto cachedSkills() {
+        return buildSkills();
+    }
+
+    public SkillDeficitDashboardDto skillsTop() {
+        catalogLookupFailed.set(false);
+        try {
+            DashboardService proxy = cacheProxy();
+            return proxy == null ? buildSkillsTop() : proxy.cachedSkillsTop();
+        } finally {
+            catalogLookupFailed.remove();
+        }
+    }
+
+    @Cacheable(
+            cacheNames = "dashboards",
+            key = "'skills-top:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            unless = "#root.target.catalogLookupFailed()"
+    )
+    public SkillDeficitDashboardDto cachedSkillsTop() {
+        return buildSkillsTop();
+    }
+
+    private SkillDeficitDashboardDto buildSkills() {
         return new SkillDeficitDashboardDto(deficitItems(visibleLatest(), SMALL_GROUP, Integer.MAX_VALUE));
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'skills-top:' + T(java.util.Objects).hash(#root.target.scopeKey())")
-    public SkillDeficitDashboardDto skillsTop() {
+    private SkillDeficitDashboardDto buildSkillsTop() {
         return new SkillDeficitDashboardDto(deficitItems(visibleLatest(), 1, 50));
     }
 
@@ -115,6 +184,9 @@ public class DashboardService {
 
         for (CareerAssessment assessment : visibleLatest()) {
             BigDecimal score = assessment.getTotalScore();
+            if (score == null) {
+                continue;
+            }
 
             if (score.compareTo(new BigDecimal("0.25")) < 0) {
                 low++;
@@ -281,8 +353,26 @@ public class DashboardService {
         return List.copyOf(latest.values());
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'departments:' + T(java.util.Objects).hash(#root.target.scopeKey())")
     public DepartmentDashboardDto departments() {
+        catalogLookupFailed.set(false);
+        try {
+            DashboardService proxy = cacheProxy();
+            return proxy == null ? buildDepartments() : proxy.cachedDepartments();
+        } finally {
+            catalogLookupFailed.remove();
+        }
+    }
+
+    @Cacheable(
+            cacheNames = "dashboards",
+            key = "'departments:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            unless = "#root.target.catalogLookupFailed()"
+    )
+    public DepartmentDashboardDto cachedDepartments() {
+        return buildDepartments();
+    }
+
+    private DepartmentDashboardDto buildDepartments() {
         List<CareerAssessment> latest = visibleLatest();
         Map<UUID, UUID> departmentByEmployee = departmentByEmployee(
                 latest.stream().map(CareerAssessment::getEmployeeId).distinct().toList()
@@ -339,6 +429,7 @@ public class DashboardService {
         try {
             var lookup = employeeClient.skills(new com.zodiakk.analyticservice.integration.dto.IdsDto(skillIds));
             if (lookup == null || lookup.items() == null) {
+                catalogLookupFailed.set(true);
                 return Map.of();
             }
             Map<UUID, String> names = new LinkedHashMap<>();
@@ -349,6 +440,7 @@ public class DashboardService {
             }
             return names;
         } catch (RuntimeException ex) {
+            catalogLookupFailed.set(true);
             return Map.of();
         }
     }
@@ -360,6 +452,7 @@ public class DashboardService {
         try {
             EmployeeLookupResponseDto response = employeeClient.lookup(new IdListDto(employeeIds));
             if (response == null || response.employees() == null) {
+                catalogLookupFailed.set(true);
                 return Map.of();
             }
             Map<UUID, UUID> departments = new LinkedHashMap<>();
@@ -370,8 +463,20 @@ public class DashboardService {
             }
             return departments;
         } catch (RuntimeException ex) {
+            catalogLookupFailed.set(true);
             return Map.of();
         }
+    }
+
+    private DashboardService cacheProxy() {
+        if (self == null) {
+            return null;
+        }
+        DashboardService proxy = self.getIfAvailable();
+        if (proxy == null || proxy == this) {
+            return null;
+        }
+        return proxy;
     }
 
     private BigDecimal average(List<CareerAssessment> assessments) {

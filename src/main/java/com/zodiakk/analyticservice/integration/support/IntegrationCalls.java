@@ -1,6 +1,7 @@
 package com.zodiakk.analyticservice.integration.support;
 
 import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
+import com.zodiakk.analyticservice.common.exception.TerminalIntegrationException;
 import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import feign.FeignException;
 
@@ -25,19 +26,43 @@ public final class IntegrationCalls {
             }
 
             return value;
-        } catch (InsufficientDataException ex) {
+        } catch (InsufficientDataException | TerminalIntegrationException ex) {
             throw ex;
         } catch (RuntimeException ex) {
-            FeignException clientError = clientError(ex);
-            if (clientError != null) {
-                int status = clientError.status();
-                if (status == 404 || status == 400) {
-                    throw new InsufficientDataException(remoteMessage(clientError, missingMessage));
-                }
-                throw new TransientIntegrationException("Временная ошибка интеграции", clientError);
-            }
-            throw new TransientIntegrationException("Временная ошибка интеграции", ex);
+            throw mappedFailure(ex, missingMessage);
         }
+    }
+
+    public static <T> T missingAsNull(Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (InsufficientDataException | TransientIntegrationException | TerminalIntegrationException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            RuntimeException mapped = mappedFailure(ex, "missing");
+            if (mapped instanceof InsufficientDataException) {
+                return null;
+            }
+            throw mapped;
+        }
+    }
+
+    private static RuntimeException mappedFailure(RuntimeException error, String missingMessage) {
+        FeignException clientError = clientError(error);
+        if (clientError != null) {
+            int status = clientError.status();
+            if (status == 404 || status == 400) {
+                return new InsufficientDataException(remoteMessage(clientError, missingMessage));
+            }
+            if (status == 401 || status == 403) {
+                return new TerminalIntegrationException(
+                        remoteMessage(clientError, "Ошибка авторизации интеграции"),
+                        clientError
+                );
+            }
+            return new TransientIntegrationException("Временная ошибка интеграции", clientError);
+        }
+        return new TransientIntegrationException("Временная ошибка интеграции", error);
     }
 
     private static FeignException clientError(Throwable error) {

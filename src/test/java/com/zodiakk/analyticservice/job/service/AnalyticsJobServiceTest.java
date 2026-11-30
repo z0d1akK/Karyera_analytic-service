@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -51,9 +52,30 @@ class AnalyticsJobServiceTest {
 
     @Test
     void reusesAnIdempotentJobAndRetriesUntilExhausted() {
+        UUID requester = UUID.randomUUID();
         AnalyticsJob existing = job(AnalyticsJobStatus.PENDING, 0);
+        existing.setRequestedBy(requester);
         when(jobRepository.findByIdempotencyKey("same")).thenReturn(Optional.of(existing));
-        assertEquals(existing, service.create(AnalyticsJobType.CAREER_ASSESSMENT, UUID.randomUUID(), "same", java.util.Map.of()));
+        assertEquals(existing, service.create(AnalyticsJobType.CAREER_ASSESSMENT, requester, "same", java.util.Map.of()));
+
+        AnalyticsJob raced = job(AnalyticsJobStatus.PENDING, 0);
+        raced.setRequestedBy(requester);
+        when(jobRepository.findByIdempotencyKey("race"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(raced));
+        when(jobRepository.save(any())).thenThrow(new DataIntegrityViolationException("idempotency"));
+        assertEquals(raced, service.create(AnalyticsJobType.CAREER_ASSESSMENT, requester, "race", java.util.Map.of()));
+
+        AnalyticsJob foreignBody = job(AnalyticsJobStatus.PENDING, 0);
+        foreignBody.setRequestedBy(requester);
+        foreignBody.setParameters("{\"employeeId\":\"11111111-1111-1111-1111-111111111111\"}");
+        when(jobRepository.findByIdempotencyKey("other-body")).thenReturn(Optional.of(foreignBody));
+        assertThrows(AccessDeniedException.class, () -> service.create(
+                AnalyticsJobType.CAREER_ASSESSMENT,
+                requester,
+                "other-body",
+                java.util.Map.of("employeeId", "22222222-2222-2222-2222-222222222222")
+        ));
 
         AnalyticsJob running = job(AnalyticsJobStatus.RETRY_WAIT, 3);
         running.setMaxAttempts(3);

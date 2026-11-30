@@ -1,11 +1,16 @@
 package com.zodiakk.analyticservice.screening.service;
 
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
 import com.zodiakk.analyticservice.assessment.service.AssessmentEngine;
 import com.zodiakk.analyticservice.config.MethodologyProperties;
 import com.zodiakk.analyticservice.common.constants.KafkaEventConstants;
 import com.zodiakk.analyticservice.common.enums.ScreeningEligibilityStatus;
 import com.zodiakk.analyticservice.common.enums.ScreeningStatus;
 import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
+import com.zodiakk.analyticservice.common.exception.TerminalIntegrationException;
 import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import com.zodiakk.analyticservice.integration.client.CareerClient;
 import com.zodiakk.analyticservice.integration.client.EmployeeClient;
@@ -27,6 +32,7 @@ import com.zodiakk.analyticservice.screening.entity.ScreeningResult;
 import com.zodiakk.analyticservice.screening.entity.TalentScreening;
 import com.zodiakk.analyticservice.screening.repository.ScreeningResultRepository;
 import com.zodiakk.analyticservice.screening.repository.TalentScreeningRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class ScreeningProcessor {
 
@@ -84,8 +91,8 @@ public class ScreeningProcessor {
         );
 
         if (!"ACTIVE".equalsIgnoreCase(reserve.status())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT,
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
                     "Кадровый резерв должен быть в состоянии ACTIVE"
             );
         }
@@ -121,6 +128,8 @@ public class ScreeningProcessor {
                 );
             } catch (InsufficientDataException | TransientIntegrationException ex) {
                 self.saveUnscored(screening.getId(), employeeId, ScreeningEligibilityStatus.INSUFFICIENT_DATA, ex.getMessage());
+            } catch (TerminalIntegrationException ex) {
+                throw ex;
             } catch (RuntimeException ex) {
                 self.saveUnscored(screening.getId(), employeeId, ScreeningEligibilityStatus.ASSESSMENT_FAILED, "ASSESSMENT_FAILED");
             }
@@ -171,8 +180,18 @@ public class ScreeningProcessor {
                 .build());
     }
 
-    @Transactional
     public void finish(AnalyticsJob job, TalentScreening screening) {
+        List<ScreeningResult> ranked = self.persistCompletion(job, screening);
+        String explanation = explain(screening, ranked);
+        try {
+            self.updateExplanationText(screening.getId(), explanation);
+        } catch (RuntimeException ex) {
+            log.warn("Screening {} completed but explanation was not saved", screening.getId(), ex);
+        }
+    }
+
+    @Transactional
+    public List<ScreeningResult> persistCompletion(AnalyticsJob job, TalentScreening screening) {
         TalentScreening current = screeningRepository.findById(screening.getId()).orElseThrow();
         List<ScreeningResult> results = resultRepository.findAllByScreeningIdOrderByRankAsc(current.getId());
         List<ScreeningResult> ranked = results.stream()
@@ -202,7 +221,6 @@ public class ScreeningProcessor {
         current.setFailedCount(failed);
         current.setStatus(ScreeningStatus.COMPLETED);
         current.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        current.setExplanationText(explain(current, ranked));
 
         outboxEventService.saveEvent(
                 current.getId(),
@@ -219,6 +237,13 @@ public class ScreeningProcessor {
                 )
         );
         jobService.complete(job.getId(), current.getId(), Map.of("screeningId", current.getId()));
+        return ranked;
+    }
+
+    @Transactional
+    public void updateExplanationText(UUID screeningId, String explanationText) {
+        TalentScreening current = screeningRepository.findById(screeningId).orElseThrow();
+        current.setExplanationText(explanationText);
     }
 
     @Transactional
@@ -235,7 +260,7 @@ public class ScreeningProcessor {
             try {
                 var lookup = employeeClient.careerProfiles(new IdListDto(top.stream().map(ScreeningResult::getEmployeeId).toList()));
                 if (lookup != null && lookup.profiles() != null) {
-                    names = lookup.profiles().stream().collect(java.util.stream.Collectors.toMap(
+                    names = lookup.profiles().stream().collect(Collectors.toMap(
                             CareerProfileDto::employeeId,
                             profile -> profile.fullName() == null || profile.fullName().isBlank()
                                     ? "кандидат"
