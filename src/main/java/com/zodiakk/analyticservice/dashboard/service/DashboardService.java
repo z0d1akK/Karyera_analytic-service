@@ -82,7 +82,7 @@ public class DashboardService {
 
     @Cacheable(
             cacheNames = "dashboards",
-            key = "'overview-v2:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            key = "'overview-v2:' + #root.target.scopeKey()",
             unless = "#root.target.catalogLookupFailed()"
     )
     public DashboardOverviewDto cachedOverview() {
@@ -141,7 +141,7 @@ public class DashboardService {
 
     @Cacheable(
             cacheNames = "dashboards",
-            key = "'skills:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            key = "'skills:' + #root.target.scopeKey()",
             unless = "#root.target.catalogLookupFailed()"
     )
     public SkillDeficitDashboardDto cachedSkills() {
@@ -160,7 +160,7 @@ public class DashboardService {
 
     @Cacheable(
             cacheNames = "dashboards",
-            key = "'skills-top:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            key = "'skills-top:' + #root.target.scopeKey()",
             unless = "#root.target.catalogLookupFailed()"
     )
     public SkillDeficitDashboardDto cachedSkillsTop() {
@@ -175,7 +175,7 @@ public class DashboardService {
         return new SkillDeficitDashboardDto(deficitItems(visibleLatest(), 1, 50));
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'readiness:' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    @Cacheable(cacheNames = "dashboards", key = "'readiness:' + #root.target.scopeKey()")
     public CareerReadinessDashboardDto readiness() {
         long low = 0;
         long mid = 0;
@@ -215,7 +215,7 @@ public class DashboardService {
         return development(grain, null, null);
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'development:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    @Cacheable(cacheNames = "dashboards", key = "'development:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + #root.target.scopeKey()")
     public DevelopmentDashboardDto development(DashboardGrain grain, LocalDate periodFrom, LocalDate periodTo) {
         DashboardGrain resolved = grain == null ? DashboardGrain.MONTH : grain;
         Map<LocalDate, List<CareerAssessment>> byPeriod = new LinkedHashMap<>();
@@ -245,7 +245,7 @@ public class DashboardService {
         return projectActivity(grain, null, null);
     }
 
-    @Cacheable(cacheNames = "dashboards", key = "'activity:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + T(java.util.Objects).hash(#root.target.scopeKey())")
+    @Cacheable(cacheNames = "dashboards", key = "'activity:' + #grain + ':' + #periodFrom + ':' + #periodTo + ':' + #root.target.scopeKey()")
     public ProjectActivityDashboardDto projectActivity(DashboardGrain grain, LocalDate periodFrom, LocalDate periodTo) {
         DashboardGrain resolved = grain == DashboardGrain.YEAR ? DashboardGrain.YEAR : DashboardGrain.MONTH;
         List<UUID> visible = accessService.visibleEmployeeIds();
@@ -365,7 +365,7 @@ public class DashboardService {
 
     @Cacheable(
             cacheNames = "dashboards",
-            key = "'departments:' + T(java.util.Objects).hash(#root.target.scopeKey())",
+            key = "'departments:' + #root.target.scopeKey()",
             unless = "#root.target.catalogLookupFailed()"
     )
     public DepartmentDashboardDto cachedDepartments() {
@@ -436,6 +436,13 @@ public class DashboardService {
             for (var item : lookup.items()) {
                 if (item.id() != null) {
                     names.put(item.id(), item.name());
+                }
+            }
+            for (UUID skillId : skillIds) {
+                String name = names.get(skillId);
+                if (name == null || name.isBlank()) {
+                    catalogLookupFailed.set(true);
+                    break;
                 }
             }
             return names;

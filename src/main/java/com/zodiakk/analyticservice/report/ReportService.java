@@ -6,7 +6,10 @@ import org.springframework.security.access.AccessDeniedException;
 import com.zodiakk.analyticservice.assessment.dto.response.AssessmentSkillGapResponseDto;
 import com.zodiakk.analyticservice.assessment.dto.response.CareerAssessmentResponseDto;
 import com.zodiakk.analyticservice.assessment.service.AssessmentQueryService;
+import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
 import com.zodiakk.analyticservice.common.exception.ReportUnavailableException;
+import com.zodiakk.analyticservice.common.exception.TerminalIntegrationException;
+import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import com.zodiakk.analyticservice.dashboard.dto.CareerReadinessDashboardDto;
 import com.zodiakk.analyticservice.dashboard.dto.DashboardGrain;
 import com.zodiakk.analyticservice.dashboard.dto.DashboardOverviewDto;
@@ -20,6 +23,7 @@ import com.zodiakk.analyticservice.integration.dto.CareerProfileDto;
 import com.zodiakk.analyticservice.integration.dto.IdsDto;
 import com.zodiakk.analyticservice.integration.dto.ReferenceLookupDto;
 import com.zodiakk.analyticservice.integration.dto.ReserveContextDto;
+import com.zodiakk.analyticservice.integration.support.IntegrationCalls;
 import com.zodiakk.analyticservice.recommendation.dto.response.AiRecommendationResponseDto;
 import com.zodiakk.analyticservice.security.access.AnalyticsAccessService;
 import com.zodiakk.analyticservice.screening.dto.response.ScreeningResultResponseDto;
@@ -197,8 +201,20 @@ public class ReportService {
                         "Текущий грейд: " + (profile == null ? "—" : text(profile.gradeName()))
                 )),
                 new ReportDocument.Section("Целевая должность", List.of(
-                        "Должность: " + lookupName(employeeClient.positions(new IdsDto(List.of(assessment.getTargetPositionId()))), assessment.getTargetPositionId()),
-                        "Грейд: " + lookupName(employeeClient.grades(new IdsDto(List.of(assessment.getTargetGradeId()))), assessment.getTargetGradeId())
+                        "Должность: " + lookupName(
+                                catalogLookup(
+                                        () -> employeeClient.positions(new IdsDto(List.of(assessment.getTargetPositionId()))),
+                                        "Справочник должностей недоступен"
+                                ),
+                                assessment.getTargetPositionId()
+                        ),
+                        "Грейд: " + lookupName(
+                                catalogLookup(
+                                        () -> employeeClient.grades(new IdsDto(List.of(assessment.getTargetGradeId()))),
+                                        "Справочник грейдов недоступен"
+                                ),
+                                assessment.getTargetGradeId()
+                        )
                 )),
                 new ReportDocument.Section("Результат", List.of(
                         "Итоговый балл: " + text(assessment.getTotalScore()),
@@ -232,9 +248,12 @@ public class ReportService {
         accessService.requireSelfOrManager(id);
         List<List<String>> rows;
         try {
-            rows = planRows(careerClient.developmentPlans(id));
-        } catch (RuntimeException ex) {
-            throw new ReportUnavailableException("Планы развития недоступны");
+            rows = planRows(IntegrationCalls.required(
+                    () -> careerClient.developmentPlans(id),
+                    "Планы развития недоступны"
+            ));
+        } catch (InsufficientDataException | TerminalIntegrationException | TransientIntegrationException ex) {
+            throw new ReportUnavailableException(ex.getMessage() == null ? "Планы развития недоступны" : ex.getMessage());
         }
         return document(
                 title(AnalyticsReportType.DEVELOPMENT_PLAN),
@@ -371,18 +390,29 @@ public class ReportService {
     private CareerProfileDto loadProfile(UUID employeeId) {
         UUID id = resolveEmployee(employeeId);
         accessService.requireSelfOrManager(id);
-        CareerProfileDto profile = employeeClient.careerProfile(id);
-        if (profile == null) {
-            throw new ReportUnavailableException("Профиль сотрудника недоступен");
+        try {
+            return IntegrationCalls.required(
+                    () -> employeeClient.careerProfile(id),
+                    "Профиль сотрудника недоступен"
+            );
+        } catch (InsufficientDataException | TerminalIntegrationException | TransientIntegrationException ex) {
+            throw new ReportUnavailableException(ex.getMessage() == null ? "Профиль сотрудника недоступен" : ex.getMessage());
         }
-        return profile;
     }
 
     private CareerProfileDto safeProfile(UUID employeeId) {
         try {
-            return employeeClient.careerProfile(employeeId);
+            return IntegrationCalls.optional(() -> employeeClient.careerProfile(employeeId));
         } catch (RuntimeException ex) {
             return null;
+        }
+    }
+
+    private ReferenceLookupDto catalogLookup(Supplier<ReferenceLookupDto> call, String missingMessage) {
+        try {
+            return IntegrationCalls.required(call, missingMessage);
+        } catch (InsufficientDataException | TerminalIntegrationException | TransientIntegrationException ex) {
+            throw new ReportUnavailableException(ex.getMessage() == null ? missingMessage : ex.getMessage());
         }
     }
 
@@ -391,7 +421,10 @@ public class ReportService {
             return Map.of();
         }
         try {
-            return names(employeeClient.skills(new IdsDto(ids)));
+            return names(IntegrationCalls.required(
+                    () -> employeeClient.skills(new IdsDto(ids)),
+                    "Справочник навыков недоступен"
+            ));
         } catch (RuntimeException ex) {
             return Map.of();
         }

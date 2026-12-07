@@ -89,6 +89,12 @@ class AnalyticsJobServiceTest {
         when(jobRepository.findByIdForUpdate(fresh.getId())).thenReturn(Optional.of(fresh));
         service.retry(fresh.getId(), "later");
         assertEquals(AnalyticsJobStatus.RETRY_WAIT, fresh.getStatus());
+
+        AnalyticsJob completed = job(AnalyticsJobStatus.COMPLETED, 1);
+        when(jobRepository.findByIdForUpdate(completed.getId())).thenReturn(Optional.of(completed));
+        service.retry(completed.getId(), "ignore");
+        service.fail(completed.getId(), "X", "ignore");
+        assertEquals(AnalyticsJobStatus.COMPLETED, completed.getStatus());
     }
 
     @Test

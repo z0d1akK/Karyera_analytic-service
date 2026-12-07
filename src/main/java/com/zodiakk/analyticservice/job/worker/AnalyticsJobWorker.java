@@ -106,11 +106,16 @@ public class AnalyticsJobWorker {
                 parameters.targetGradeId(),
                 parameters.requirementId()
         );
-        completionService.completeAssessment(job, assessment);
 
         if (parameters.generateRecommendations()) {
-            recommendationService.generateUnchecked(assessment.getId());
+            var recommendation = recommendationService.generateUnchecked(assessment.getId());
+            if (recommendation.getStatus() != RecommendationStatus.COMPLETED
+                    && recommendation.getStatus() != RecommendationStatus.FALLBACK) {
+                completionService.fail(job, recommendation.getErrorCode(), "Рекомендация не сформирована");
+                return;
+            }
         }
+        completionService.completeAssessment(job, assessment);
     }
 
     private void runCareerOptions(AnalyticsJob job) {

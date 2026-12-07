@@ -28,4 +28,8 @@ public class ErrorMessages {
     public static final String UNAUTHORIZED = "Требуется аутентификация";
 
     public static final String INVALID_INTERNAL_API_KEY = "Некорректный внутренний API-ключ";
+
+    public static final String RESOURCE_NOT_FOUND = "Запрошенный ресурс не найден";
+
+    public static final String METHOD_NOT_ALLOWED = "Метод запроса не поддерживается";
 }

@@ -50,7 +50,7 @@ public class AssessmentQueryService {
     public List<CareerAssessmentResponseDto> history(UUID employeeId) {
         accessService.requireSelfOrManager(employeeId);
         return assessmentRepository.findAllByEmployeeIdOrderByCalculatedAtDesc(employeeId).stream()
-                .map(this::toDto)
+                .map(this::toHeaderDto)
                 .toList();
     }
 
@@ -80,10 +80,7 @@ public class AssessmentQueryService {
         return assessmentRepository.findById(assessmentId).orElseThrow(() -> new AssessmentNotFoundException(assessmentId));
     }
 
-    private CareerAssessmentResponseDto toDto(CareerAssessment assessment) {
-        List<AssessmentSkillGap> gaps = skillGapRepository.findAllByAssessmentId(assessment.getId());
-        List<AssessmentComponent> components = componentRepository.findAllByAssessmentId(assessment.getId());
-
+    private CareerAssessmentResponseDto toHeaderDto(CareerAssessment assessment) {
         return CareerAssessmentResponseDto.builder()
                 .id(assessment.getId())
                 .createdAt(assessment.getCreatedAt())
@@ -103,23 +100,31 @@ public class AssessmentQueryService {
                 .inputHash(assessment.getInputHash())
                 .isStale(assessment.getIsStale())
                 .calculatedAt(assessment.getCalculatedAt())
-                .skillGaps(gaps.stream().map(this::toGap).toList())
-                .components(components.stream().map(component -> {
-                    var dto = new AssessmentComponentResponseDto();
-                    dto.setId(component.getId());
-                    dto.setAssessmentId(component.getAssessmentId());
-                    dto.setComponentCode(component.getComponentCode());
-                    dto.setRawScore(component.getRawScore());
-                    dto.setCoefficient(component.getCoefficient());
-                    dto.setWeightedScore(component.getWeightedScore());
-                    dto.setDetails(component.getDetails());
-                    return dto;
-                }).toList())
-                .recommendations(recommendationRepository.findAllByAssessmentIdOrderByCreatedAtDesc(assessment.getId())
-                        .stream()
-                        .map(this::toRecommendation)
-                        .toList())
                 .build();
+    }
+
+    private CareerAssessmentResponseDto toDto(CareerAssessment assessment) {
+        List<AssessmentSkillGap> gaps = skillGapRepository.findAllByAssessmentId(assessment.getId());
+        List<AssessmentComponent> components = componentRepository.findAllByAssessmentId(assessment.getId());
+
+        CareerAssessmentResponseDto dto = toHeaderDto(assessment);
+        dto.setSkillGaps(gaps.stream().map(this::toGap).toList());
+        dto.setComponents(components.stream().map(component -> {
+            var item = new AssessmentComponentResponseDto();
+            item.setId(component.getId());
+            item.setAssessmentId(component.getAssessmentId());
+            item.setComponentCode(component.getComponentCode());
+            item.setRawScore(component.getRawScore());
+            item.setCoefficient(component.getCoefficient());
+            item.setWeightedScore(component.getWeightedScore());
+            item.setDetails(component.getDetails());
+            return item;
+        }).toList());
+        dto.setRecommendations(recommendationRepository.findAllByAssessmentIdOrderByCreatedAtDesc(assessment.getId())
+                .stream()
+                .map(this::toRecommendation)
+                .toList());
+        return dto;
     }
 
     private AiRecommendationResponseDto toRecommendation(AiRecommendation recommendation) {

@@ -126,6 +126,9 @@ public class AnalyticsJobService {
     @Transactional
     public void fail(UUID jobId, String errorCode, String message) {
         AnalyticsJob job = jobRepository.findByIdForUpdate(jobId).orElseThrow(() -> new JobNotFoundException(jobId));
+        if (job.getStatus() == AnalyticsJobStatus.COMPLETED) {
+            return;
+        }
         job.setStatus(AnalyticsJobStatus.FAILED);
         job.setErrorCode(errorCode);
         job.setErrorMessage(trim(message));
@@ -136,6 +139,9 @@ public class AnalyticsJobService {
     @Transactional
     public void retry(UUID jobId, String message) {
         AnalyticsJob job = jobRepository.findByIdForUpdate(jobId).orElseThrow(() -> new JobNotFoundException(jobId));
+        if (job.getStatus() == AnalyticsJobStatus.COMPLETED) {
+            return;
+        }
 
         if (job.getAttempts() >= job.getMaxAttempts()) {
             job.setStatus(AnalyticsJobStatus.FAILED);

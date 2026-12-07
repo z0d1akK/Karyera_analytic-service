@@ -7,6 +7,8 @@ import com.zodiakk.analyticservice.common.exception.BusinessException;
 import com.zodiakk.analyticservice.common.exception.ErrorMessages;
 import com.zodiakk.analyticservice.common.exception.InsufficientDataException;
 import com.zodiakk.analyticservice.common.exception.ResourceNotFoundException;
+import com.zodiakk.analyticservice.common.exception.TerminalIntegrationException;
+import com.zodiakk.analyticservice.common.exception.TransientIntegrationException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -18,12 +20,15 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -52,6 +57,38 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException ex) {
         return error(HttpStatus.FORBIDDEN, ErrorMessages.ACCESS_DENIED);
+    }
+
+    @ExceptionHandler(TerminalIntegrationException.class)
+    public ResponseEntity<ApiErrorResponse> handleTerminalIntegration(TerminalIntegrationException ex) {
+        return error(HttpStatus.FORBIDDEN, "INTEGRATION_DENIED", ex.getMessage());
+    }
+
+    @ExceptionHandler(TransientIntegrationException.class)
+    public ResponseEntity<ApiErrorResponse> handleTransientIntegration(TransientIntegrationException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", ex.getMessage());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiErrorResponse> handleResponseStatus(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        if (status == null) {
+            status = HttpStatus.INTERNAL_SERVER_ERROR;
+        }
+        String message = ex.getReason() == null || ex.getReason().isBlank()
+                ? status.getReasonPhrase()
+                : ex.getReason();
+        return error(status, status.name(), message);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleNoResourceFound(NoResourceFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", ErrorMessages.RESOURCE_NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", ErrorMessages.METHOD_NOT_ALLOWED);
     }
 
     @ExceptionHandler(InsufficientDataException.class)
@@ -152,10 +189,15 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String message) {
+        return error(status, null, message);
+    }
+
+    private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String code, String message) {
         ApiErrorResponse response = ApiErrorResponse.builder()
                 .status(status.value())
                 .error(status.getReasonPhrase())
                 .message(message)
+                .code(code)
                 .timestamp(LocalDateTime.now())
                 .build();
 

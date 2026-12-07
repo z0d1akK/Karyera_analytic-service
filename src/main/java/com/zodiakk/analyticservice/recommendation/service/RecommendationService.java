@@ -33,15 +33,19 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecommendationService {
+
+    private static final int MAX_DEVELOPMENT_AREAS = 5;
 
     private final CareerAssessmentRepository assessmentRepository;
 
@@ -101,34 +105,41 @@ public class RecommendationService {
                 .build());
 
         try {
-            CareerExplanationRequest explanationRequest = explanationRequest(assessment);
-            boolean usedFallback = false;
-            CareerExplanationResponse explanation;
-            try {
-                explanation = intelligenceClient.explain(explanationRequest);
-                if (explanation == null || explanation.summary() == null || explanation.summary().isBlank()) {
-                    explanation = recommendationFallback.explain(explanationRequest);
-                    usedFallback = true;
+            RecommendationInputs inputs = prepareInputs(assessment);
+            CareerExplanationRequest explanationRequest = inputs.explanationRequest();
+            DevelopmentRecommendationRequest developmentRequest = inputs.developmentRequest();
+
+            CompletableFuture<CareerExplanationResponse> explanationFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return intelligenceClient.explain(explanationRequest);
+                } catch (RuntimeException ex) {
+                    log.warn("Intelligence explanation failed for assessment {}", assessment.getId(), ex);
+                    return null;
                 }
-            } catch (RuntimeException ex) {
-                log.warn("Intelligence explanation failed for assessment {}, using template fallback", assessment.getId(), ex);
+            });
+            CompletableFuture<DevelopmentRecommendationResponse> developmentFuture = developmentRequest == null
+                    ? CompletableFuture.completedFuture(null)
+                    : CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return intelligenceClient.recommend(developmentRequest);
+                        } catch (RuntimeException ex) {
+                            log.warn("Intelligence recommendations failed for assessment {}", assessment.getId(), ex);
+                            return null;
+                        }
+                    });
+            CompletableFuture.allOf(explanationFuture, developmentFuture).join();
+
+            boolean usedFallback = false;
+            CareerExplanationResponse explanation = explanationFuture.join();
+            if (explanation == null || explanation.summary() == null || explanation.summary().isBlank()) {
                 explanation = recommendationFallback.explain(explanationRequest);
                 usedFallback = true;
             }
 
-            DevelopmentRecommendationResponse development = null;
-            DevelopmentRecommendationRequest developmentRequest = developmentRequest(assessment);
-            if (developmentRequest != null) {
-                try {
-                    development = intelligenceClient.recommend(developmentRequest);
-                } catch (RuntimeException ex) {
-                    log.warn("Intelligence recommendations failed for assessment {}", assessment.getId(), ex);
-                    development = null;
-                }
-                if (!hasRecommendationText(development)) {
-                    development = recommendationFallback.recommend(developmentRequest);
-                    usedFallback = true;
-                }
+            DevelopmentRecommendationResponse development = developmentFuture.join();
+            if (developmentRequest != null && !hasRecommendationText(development)) {
+                development = recommendationFallback.recommend(developmentRequest);
+                usedFallback = true;
             }
 
             RecommendationStatus status = usedFallback
@@ -295,13 +306,23 @@ public class RecommendationService {
                 .collect(Collectors.toMap(ReferenceLookupDto.Item::id, ReferenceLookupDto.Item::name, (left, right) -> left));
     }
 
-    private CareerExplanationRequest explanationRequest(CareerAssessment assessment) {
-        String positionName = name(safeLookup(() -> employeeClient.positions(new IdsDto(List.of(assessment.getTargetPositionId())))));
-        String gradeName = name(safeLookup(() -> employeeClient.grades(new IdsDto(List.of(assessment.getTargetGradeId())))));
+    private RecommendationInputs prepareInputs(CareerAssessment assessment) {
         List<AssessmentSkillGap> gaps = skillGapRepository.findAllByAssessmentId(assessment.getId());
-        Map<UUID, String> skillNames = skillNames(gaps.stream().map(AssessmentSkillGap::getSkillId).toList());
+        List<UUID> skillIds = gaps.stream().map(AssessmentSkillGap::getSkillId).distinct().toList();
 
-        return new CareerExplanationRequest(
+        CompletableFuture<ReferenceLookupDto> positionsFuture = CompletableFuture.supplyAsync(() ->
+                safeLookup(() -> employeeClient.positions(new IdsDto(List.of(assessment.getTargetPositionId())))));
+        CompletableFuture<ReferenceLookupDto> gradesFuture = CompletableFuture.supplyAsync(() ->
+                safeLookup(() -> employeeClient.grades(new IdsDto(List.of(assessment.getTargetGradeId())))));
+        CompletableFuture<ReferenceLookupDto> skillsFuture = CompletableFuture.supplyAsync(() ->
+                safeLookup(() -> employeeClient.skills(new IdsDto(skillIds))));
+        CompletableFuture.allOf(positionsFuture, gradesFuture, skillsFuture).join();
+
+        String positionName = name(positionsFuture.join());
+        String gradeName = name(gradesFuture.join());
+        Map<UUID, String> skillNames = catalogNames(skillsFuture.join());
+
+        CareerExplanationRequest explanationRequest = new CareerExplanationRequest(
                 UUID.randomUUID(),
                 assessment.getId(),
                 "ru",
@@ -322,24 +343,20 @@ public class RecommendationService {
                         .map(gap -> gap(gap, skillNames))
                         .toList()
         );
-    }
 
-    private DevelopmentRecommendationRequest developmentRequest(CareerAssessment assessment) {
-        List<AssessmentSkillGap> gaps = skillGapRepository.findAllByAssessmentId(assessment.getId()).stream()
+        List<AssessmentSkillGap> developmentGaps = gaps.stream()
                 .filter(gap -> !Boolean.TRUE.equals(gap.getRequirementMet()))
+                .sorted(Comparator
+                        .comparing(AssessmentSkillGap::getPriorityScore, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(AssessmentSkillGap::getSkillId))
+                .limit(MAX_DEVELOPMENT_AREAS)
                 .toList();
-        if (gaps.isEmpty()) {
-            return null;
-        }
-        Map<UUID, String> skillNames = skillNames(gaps.stream().map(AssessmentSkillGap::getSkillId).toList());
-        String positionName = name(safeLookup(() -> employeeClient.positions(new IdsDto(List.of(assessment.getTargetPositionId())))));
-
-        return new DevelopmentRecommendationRequest(
+        DevelopmentRecommendationRequest developmentRequest = developmentGaps.isEmpty() ? null : new DevelopmentRecommendationRequest(
                 UUID.randomUUID(),
                 assessment.getId(),
                 "ru",
                 positionName,
-                gaps.stream()
+                developmentGaps.stream()
                         .map(gap -> new DevelopmentRecommendationRequest.Area(
                                 gap.getSkillId(),
                                 skillNames.getOrDefault(gap.getSkillId(), gap.getSkillId().toString()),
@@ -348,18 +365,19 @@ public class RecommendationService {
                                 gap.getPriorityScore()
                         ))
                         .toList(),
-                new DevelopmentRecommendationRequest.Preferences(5, true, true)
+                new DevelopmentRecommendationRequest.Preferences(MAX_DEVELOPMENT_AREAS, true, true)
         );
+        return new RecommendationInputs(explanationRequest, developmentRequest);
+    }
+
+    private record RecommendationInputs(
+            CareerExplanationRequest explanationRequest,
+            DevelopmentRecommendationRequest developmentRequest
+    ) {
     }
 
     private Map<UUID, String> skillNames(List<UUID> skillIds) {
-        ReferenceLookupDto lookup = safeLookup(() -> employeeClient.skills(new IdsDto(skillIds)));
-        if (lookup == null || lookup.items() == null) {
-            return Map.of();
-        }
-        return lookup.items().stream()
-                .filter(item -> item.id() != null && item.name() != null)
-                .collect(Collectors.toMap(ReferenceLookupDto.Item::id, ReferenceLookupDto.Item::name, (left, right) -> left));
+        return catalogNames(safeLookup(() -> employeeClient.skills(new IdsDto(skillIds))));
     }
 
     private ReferenceLookupDto safeLookup(Supplier<ReferenceLookupDto> call) {
